@@ -264,7 +264,12 @@ impl Notebook {
             .send(Command::Web(json!({"type":"theme","value":theme.as_str()})));
     }
     pub fn open_settings(&self) {
-        workspace::open_settings(self.trello_refresh_minutes, self.tx.clone());
+        workspace::open_settings(
+            self.trello_refresh_minutes,
+            self.authenticated,
+            &self.account,
+            self.tx.clone(),
+        );
     }
     fn send_trello_refresh_interval(&self) {
         self.js(&format!(

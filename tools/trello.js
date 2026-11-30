@@ -898,12 +898,6 @@
   status.textContent=missing();
   if(initial)display(initial);
   sync();
-  if(reading&&!fields.reference&&fields.link&&!publicationPending){
-   loading=true;sync();if(!hasAutoResult)status.textContent='正在准备课文…';
-   request('reading_source',card.id,{link:fields.link}).then(data=>{
-    if(epoch!==detailEpoch)return;fields.reference=data.reference||'';loading=false;sync();if(!hasAutoResult)status.textContent=missing();
-   }).catch(()=>{if(epoch===detailEpoch){loading=false;sync();if(!hasAutoResult)status.textContent='课文读取失败，请稍后重新打开卡片。';}});
-  }
  }
  function detailFields(full,body,onDescriptionChanged){
   const fields=node('div',null,'trello-detail-fields'),section=node('section',null,'trello-detail-description');

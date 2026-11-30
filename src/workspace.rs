@@ -304,8 +304,20 @@ unsafe extern "C" {
         current: u64,
         intervals: *const u64,
         count: usize,
+        authenticated: std::ffi::c_int,
+        account: *const std::ffi::c_char,
+        ai_url: *const std::ffi::c_char,
+        ai_model: *const std::ffi::c_char,
+        ai_has_token: std::ffi::c_int,
         context: *mut std::ffi::c_void,
-        callback: extern "C" fn(*mut std::ffi::c_void, u64),
+        logout_callback: extern "C" fn(*mut std::ffi::c_void),
+        callback: extern "C" fn(
+            *mut std::ffi::c_void,
+            u64,
+            *const std::ffi::c_char,
+            *const std::ffi::c_char,
+            *const std::ffi::c_char,
+        ),
     ) -> std::ffi::c_int;
     fn cnote_workspace_test_navigation(index: u32, shift: std::ffi::c_int);
 }
@@ -410,18 +422,63 @@ pub fn test_settings() {
     unsafe { cnote_workspace_test_settings() };
 }
 
-pub fn open_settings(current: u64, tx: std::sync::mpsc::Sender<crate::engine::Command>) {
+pub fn open_settings(
+    current: u64,
+    authenticated: bool,
+    account: &str,
+    tx: std::sync::mpsc::Sender<crate::engine::Command>,
+) {
     use crate::engine::{Command, TRELLO_REFRESH_INTERVALS};
+    use std::ffi::{CStr, CString, c_char};
 
     type Sender = std::sync::mpsc::Sender<Command>;
-    extern "C" fn selected(context: *mut std::ffi::c_void, minutes: u64) {
+    extern "C" fn logout(context: *mut std::ffi::c_void) {
+        let tx = unsafe { &*context.cast::<Sender>() };
+        let _ = tx.send(Command::Web(serde_json::json!({"type":"logout"})));
+    }
+    extern "C" fn selected(
+        context: *mut std::ffi::c_void,
+        minutes: u64,
+        ai_url: *const c_char,
+        ai_token: *const c_char,
+        ai_model: *const c_char,
+    ) {
         let tx = unsafe { Box::from_raw(context.cast::<Sender>()) };
         if TRELLO_REFRESH_INTERVALS.contains(&minutes) {
             let _ = tx.send(Command::Web(
                 serde_json::json!({"type":"trello_refresh_interval","minutes":minutes}),
             ));
         }
+        if !ai_url.is_null() && !ai_token.is_null() && !ai_model.is_null() {
+            let url = unsafe { CStr::from_ptr(ai_url) }
+                .to_string_lossy()
+                .trim()
+                .to_owned();
+            let token = unsafe { CStr::from_ptr(ai_token) }
+                .to_string_lossy()
+                .trim()
+                .to_owned();
+            let model = unsafe { CStr::from_ptr(ai_model) }
+                .to_string_lossy()
+                .trim()
+                .to_owned();
+            std::thread::spawn(move || {
+                if url.is_empty() && token.is_empty() && model.is_empty() {
+                    let _ = crate::homework::clear_ai_config();
+                } else {
+                    let _ = crate::homework::save_ai_config(&url, &token, &model);
+                }
+            });
+        }
     }
+
+    let existing = crate::homework::load_ai_config().ok().flatten();
+    let account_c = CString::new(account).unwrap_or_default();
+    let ai_url = CString::new(existing.as_ref().map(|c| c.url.as_str()).unwrap_or(""))
+        .unwrap_or_default();
+    let ai_model = CString::new(existing.as_ref().map(|c| c.model.as_str()).unwrap_or(""))
+        .unwrap_or_default();
+    let ai_has_token = i32::from(existing.as_ref().is_some_and(|c| !c.token.is_empty()));
 
     let context = Box::into_raw(Box::new(tx));
     let accepted = unsafe {
@@ -429,7 +486,13 @@ pub fn open_settings(current: u64, tx: std::sync::mpsc::Sender<crate::engine::Co
             current,
             TRELLO_REFRESH_INTERVALS.as_ptr(),
             TRELLO_REFRESH_INTERVALS.len(),
+            i32::from(authenticated),
+            account_c.as_ptr(),
+            ai_url.as_ptr(),
+            ai_model.as_ptr(),
+            ai_has_token,
             context.cast(),
+            logout,
             selected,
         )
     };

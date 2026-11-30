@@ -149,36 +149,139 @@ int cnote_image_save_prompt(const char *directory, const char *name, void *conte
 static NSAlert *settingsSheet;
 static BOOL testSettings;
 
+@interface CNoteSettingsTarget : NSObject
+@property(nonatomic, assign) void *context;
+@property(nonatomic, assign) void (*logoutCallback)(void *);
+@property(nonatomic, weak) NSTextField *statusLabel;
+- (void)logoutClicked:(NSButton *)sender;
+@end
+
+@implementation CNoteSettingsTarget
+- (void)logoutClicked:(NSButton *)sender {
+    sender.enabled = NO;
+    sender.title = @"已退出登录";
+    if (self.statusLabel) self.statusLabel.stringValue = @"OneDrive：已退出登录";
+    if (self.logoutCallback) self.logoutCallback(self.context);
+}
+@end
+
+static CNoteSettingsTarget *settingsTarget;
+
 int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, size_t count,
-                                  void *context, void (*callback)(void *, uint64_t)) {
+                                  int authenticated, const char *account,
+                                  const char *ai_url, const char *ai_model, int ai_has_token,
+                                  void *context,
+                                  void (*logout_callback)(void *),
+                                  void (*callback)(void *, uint64_t, const char *, const char *, const char *)) {
     NSWindow *parent = NSApp.mainWindow;
     if (!parent || parent.attachedSheet || settingsSheet) return 0;
 
     NSAlert *alert = [[NSAlert alloc] init];
     alert.messageText = @"CNote 设置";
-    alert.informativeText = @"作业自动刷新间隔";
+    alert.informativeText = @"";
     NSButton *save = [alert addButtonWithTitle:@"保存"];
     [alert addButtonWithTitle:@"取消"].keyEquivalent = @"\e";
-    NSPopUpButton *choices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 220, 26) pullsDown:NO];
-    choices.accessibilityLabel = alert.informativeText;
+
+    NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 390, 244)];
+
+    // Tab 1: 通用
+    NSTabViewItem *generalTab = [[NSTabViewItem alloc] initWithIdentifier:@"general"];
+    generalTab.label = @"通用";
+    NSView *generalView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 370, 200)];
+    NSString *accountText = (authenticated && account && account[0])
+        ? [NSString stringWithFormat:@"OneDrive：%@", [NSString stringWithUTF8String:account]]
+        : (authenticated ? @"OneDrive：已登录" : @"OneDrive：未登录");
+    NSTextField *accountLabel = [NSTextField labelWithString:accountText];
+    accountLabel.frame = NSMakeRect(16, 154, 338, 22);
+
+    CNoteSettingsTarget *target = [[CNoteSettingsTarget alloc] init];
+    target.context = context;
+    target.logoutCallback = logout_callback;
+    target.statusLabel = accountLabel;
+    settingsTarget = target;
+
+    NSButton *logoutButton = [NSButton buttonWithTitle:@"退出登录 OneDrive" target:target action:@selector(logoutClicked:)];
+    logoutButton.frame = NSMakeRect(16, 114, 156, 30);
+    logoutButton.enabled = authenticated != 0;
+
+    [generalView addSubview:accountLabel];
+    [generalView addSubview:logoutButton];
+    generalTab.view = generalView;
+    [tabs addTabViewItem:generalTab];
+
+    // Tab 2: 作业
+    NSTabViewItem *homeworkTab = [[NSTabViewItem alloc] initWithIdentifier:@"homework"];
+    homeworkTab.label = @"作业";
+    NSView *homeworkView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 370, 200)];
+
+    NSTextField *refreshLabel = [NSTextField labelWithString:@"刷新间隔"];
+    refreshLabel.frame = NSMakeRect(12, 166, 72, 20);
+    NSPopUpButton *choices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(88, 162, 160, 26) pullsDown:NO];
+    choices.accessibilityLabel = @"作业自动刷新间隔";
     for (size_t i = 0; i < count; i++) {
         [choices addItemWithTitle:[NSString stringWithFormat:@"%llu 分钟", (unsigned long long)intervals[i]]];
         choices.lastItem.tag = (NSInteger)intervals[i];
     }
     [choices selectItemWithTag:(NSInteger)current];
-    alert.accessoryView = choices;
+
+    NSTextField *urlLabel = [NSTextField labelWithString:@"接口 URL"];
+    urlLabel.frame = NSMakeRect(12, 126, 72, 20);
+    NSTextField *urlField = [[NSTextField alloc] initWithFrame:NSMakeRect(88, 124, 266, 24)];
+    urlField.placeholderString = @"https://api.openai.com/v1";
+    if (ai_url && ai_url[0]) urlField.stringValue = [NSString stringWithUTF8String:ai_url];
+
+    NSTextField *tokenLabel = [NSTextField labelWithString:@"API Token"];
+    tokenLabel.frame = NSMakeRect(12, 92, 72, 20);
+    NSSecureTextField *tokenField = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(88, 90, 266, 24)];
+    tokenField.placeholderString = ai_has_token ? @"已保存（留空则保持不变）" : @"粘贴 API Token";
+
+    NSTextField *modelLabel = [NSTextField labelWithString:@"模型名称"];
+    modelLabel.frame = NSMakeRect(12, 58, 72, 20);
+    NSTextField *modelField = [[NSTextField alloc] initWithFrame:NSMakeRect(88, 56, 266, 24)];
+    modelField.placeholderString = @"gpt-4o-mini / qwen-vl-max";
+    if (ai_model && ai_model[0]) modelField.stringValue = [NSString stringWithUTF8String:ai_model];
+
+    NSTextField *hint = [NSTextField wrappingLabelWithString:@"模型用于口算与听写自动阅卷（OpenAI 兼容接口），Token 存系统钥匙串。全部留空保存可清除模型配置。"];
+    hint.frame = NSMakeRect(12, 10, 342, 36);
+    hint.font = [NSFont systemFontOfSize:11];
+    hint.textColor = [NSColor secondaryLabelColor];
+
+    [homeworkView addSubview:refreshLabel];
+    [homeworkView addSubview:choices];
+    [homeworkView addSubview:urlLabel];
+    [homeworkView addSubview:urlField];
+    [homeworkView addSubview:tokenLabel];
+    [homeworkView addSubview:tokenField];
+    [homeworkView addSubview:modelLabel];
+    [homeworkView addSubview:modelField];
+    [homeworkView addSubview:hint];
+    homeworkTab.view = homeworkView;
+    [tabs addTabViewItem:homeworkTab];
+
+    alert.accessoryView = tabs;
     settingsSheet = alert;
     // Present after GPUI has released its window borrow.
     CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
         if (!parent.visible || parent.attachedSheet) {
             settingsSheet = nil;
-            callback(context, 0);
+            settingsTarget = nil;
+            callback(context, 0, NULL, NULL, NULL);
             return;
         }
         [alert beginSheetModalForWindow:parent completionHandler:^(NSModalResponse response) {
-            uint64_t minutes = response == NSAlertFirstButtonReturn ? (uint64_t)choices.selectedTag : 0;
-            settingsSheet = nil;
-            callback(context, minutes);
+            if (response == NSAlertFirstButtonReturn) {
+                uint64_t minutes = (uint64_t)choices.selectedTag;
+                const char *u = urlField.stringValue.UTF8String;
+                const char *t = tokenField.stringValue.UTF8String;
+                const char *m = modelField.stringValue.UTF8String;
+                settingsSheet = nil;
+                settingsTarget = nil;
+                callback(context, minutes, u, t, m);
+            } else {
+                settingsSheet = nil;
+                settingsTarget = nil;
+                callback(context, 0, NULL, NULL, NULL);
+            }
         }];
         if (testSettings) {
             testSettings = NO;

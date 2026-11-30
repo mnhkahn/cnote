@@ -971,8 +971,7 @@ pub fn request(v: Value) -> Result<Value> {
         | "delete_card"
         | "review_homework"
         | "manual_homework_review"
-        | "publish_homework"
-        | "reading_source" => {}
+        | "publish_homework" => {}
         _ => bail!("未知的 Trello 操作"),
     }
     let api = Api::new(session.auth()?.ok_or(AuthRequired)?)?;
@@ -1106,7 +1105,6 @@ pub fn request(v: Value) -> Result<Value> {
         "review_homework" => review::review(&api, &v),
         "manual_homework_review" => review::manual(&api, &v),
         "publish_homework" => review::retry(&api, &v),
-        "reading_source" => crate::homework::reading_source(v["link"].as_str().unwrap_or_default()),
         "homework_attachments" => {
             let id = identifier(&v)?;
             let attachments = api.get(&format!("/cards/{id}/attachments"), &[])?;
