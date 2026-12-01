@@ -1,6 +1,7 @@
 //! Local homework grading:
 //! - Reading: free SenseVoice ASR (`crate::asr`) + local English word alignment.
 //! - Arithmetic & Dictation: user-configured OpenAI-compatible vision model + local verification.
+//!
 //! Never carries Trello credentials.
 use anyhow::{Context, Result};
 use base64::Engine as _;
@@ -614,10 +615,7 @@ fn parse_number(s: &str) -> Option<f64> {
 
 fn eval_expression(expr: &str) -> Option<f64> {
     let normalized = expr
-        .replace('×', "*")
-        .replace('✕', "*")
-        .replace('x', "*")
-        .replace('X', "*")
+        .replace(['×', '✕', 'x', 'X'], "*")
         .replace('÷', "/")
         .replace('（', "(")
         .replace('）', ")")
