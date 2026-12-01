@@ -319,6 +319,14 @@ unsafe extern "C" {
             *mut std::ffi::c_char,
             usize,
         ) -> std::ffi::c_int,
+        fetch_models_callback: extern "C" fn(
+            *const std::ffi::c_char,
+            *const std::ffi::c_char,
+            *mut *mut std::ffi::c_char,
+            *mut std::ffi::c_char,
+            usize,
+        ) -> std::ffi::c_int,
+        free_string_callback: extern "C" fn(*mut std::ffi::c_char),
         callback: extern "C" fn(*mut std::ffi::c_void, u64),
     ) -> std::ffi::c_int;
     fn cnote_workspace_test_navigation(index: u32, shift: std::ffi::c_int);
@@ -473,7 +481,8 @@ pub fn open_settings(
         let result = if url.is_empty() && token.is_empty() && model.is_empty() {
             crate::homework::clear_ai_config()
         } else {
-            crate::homework::save_ai_config(&url, &token, &model)
+            crate::homework::verify_ai_config(&url, &token, &model)
+                .and_then(|()| crate::homework::save_ai_config(&url, &token, &model))
         };
         match result {
             Ok(_) => 1,
@@ -497,6 +506,71 @@ pub fn open_settings(
                 }
                 0
             }
+        }
+    }
+    fn write_c_err(err_buf: *mut c_char, err_len: usize, msg: &str) {
+        if err_buf.is_null() || err_len <= 1 {
+            return;
+        }
+        let bytes = msg.as_bytes();
+        let max_copy = err_len - 1;
+        let mut copy_len = bytes.len().min(max_copy);
+        while copy_len > 0 && !msg.is_char_boundary(copy_len) {
+            copy_len -= 1;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), err_buf.cast::<u8>(), copy_len);
+            *err_buf.add(copy_len) = 0;
+        }
+    }
+    extern "C" fn fetch_models(
+        ai_url: *const c_char,
+        ai_token: *const c_char,
+        out_models: *mut *mut c_char,
+        err_buf: *mut c_char,
+        err_len: usize,
+    ) -> std::ffi::c_int {
+        let url = if ai_url.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(ai_url) }
+                .to_string_lossy()
+                .trim()
+                .to_owned()
+        };
+        let token = if ai_token.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(ai_token) }
+                .to_string_lossy()
+                .trim()
+                .to_owned()
+        };
+        match crate::homework::fetch_models(&url, &token) {
+            Ok(models) => {
+                let joined = models.join("\n");
+                match CString::new(joined) {
+                    Ok(cstr) => {
+                        if !out_models.is_null() {
+                            unsafe { *out_models = cstr.into_raw() };
+                        }
+                        1
+                    }
+                    Err(_) => {
+                        write_c_err(err_buf, err_len, "模型列表编码失败");
+                        0
+                    }
+                }
+            }
+            Err(err) => {
+                write_c_err(err_buf, err_len, &err.to_string());
+                0
+            }
+        }
+    }
+    extern "C" fn free_c_string(ptr: *mut c_char) {
+        if !ptr.is_null() {
+            unsafe { drop(CString::from_raw(ptr)) };
         }
     }
     extern "C" fn selected(context: *mut std::ffi::c_void, minutes: u64) {
@@ -530,6 +604,8 @@ pub fn open_settings(
             context.cast(),
             logout,
             save_ai,
+            fetch_models,
+            free_c_string,
             selected,
         )
     };

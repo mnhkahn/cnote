@@ -107,6 +107,119 @@ fn chat_completions_endpoint(base: &str) -> String {
     }
 }
 
+fn models_endpoint(base: &str) -> String {
+    let trimmed = base.trim_end_matches('/');
+    let root = trimmed
+        .strip_suffix("/chat/completions")
+        .unwrap_or(trimmed);
+    format!("{root}/models")
+}
+
+pub fn fetch_models(url: &str, token: &str) -> Result<Vec<String>> {
+    let base = normalize_base_url(url)?;
+    let token = token.trim();
+    let final_token = if token.is_empty() {
+        load_ai_config()
+            .ok()
+            .flatten()
+            .map(|c| c.token)
+            .unwrap_or_default()
+    } else {
+        token.to_owned()
+    };
+    let endpoint = models_endpoint(&base);
+    let mut req = client()?
+        .get(&endpoint)
+        .header("Accept", "application/json");
+    if !final_token.is_empty() {
+        req = req.bearer_auth(&final_token);
+    }
+    let response = req
+        .send()
+        .map_err(|_| anyhow::anyhow!("拉取模型列表失败或超时，请检查 URL 和网络"))?;
+    let status = response.status();
+    let mut bytes = Vec::new();
+    response
+        .take(4 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .context("读取模型列表响应失败")?;
+    anyhow::ensure!(bytes.len() <= 4 * 1024 * 1024, "模型列表响应过大");
+    let value: Value = serde_json::from_slice(&bytes).context("模型列表返回格式错误")?;
+    if !status.is_success() {
+        let detail = value["error"]["message"]
+            .as_str()
+            .or_else(|| value["message"].as_str())
+            .or_else(|| value["error"].as_str())
+            .unwrap_or("服务返回错误");
+        anyhow::bail!("拉取模型失败（HTTP {}）：{}", status.as_u16(), detail);
+    }
+    let mut models: Vec<String> = value["data"]
+        .as_array()
+        .context("模型列表缺少 data 字段")?
+        .iter()
+        .filter_map(|item| item["id"].as_str().map(str::trim))
+        .filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned)
+        .collect();
+    models.sort();
+    models.dedup();
+    anyhow::ensure!(!models.is_empty(), "接口未返回任何可用模型");
+    Ok(models)
+}
+
+pub fn verify_ai_config(url: &str, token: &str, model: &str) -> Result<()> {
+    let base = normalize_base_url(url)?;
+    let model = model.trim();
+    anyhow::ensure!(
+        !model.is_empty() && model.len() <= 200,
+        "请填写有效的模型名称"
+    );
+    let token = token.trim();
+    let final_token = if token.is_empty() {
+        load_ai_config()?
+            .map(|c| c.token)
+            .filter(|t| !t.is_empty())
+            .context("请填写 API Token")?
+    } else {
+        anyhow::ensure!(token.len() <= 2048, "API Token 过长");
+        token.to_owned()
+    };
+    let endpoint = chat_completions_endpoint(&base);
+    let body = json!({
+        "model": model,
+        "max_tokens": 1,
+        "messages": [{"role": "user", "content": "hi"}]
+    });
+    let response = crate::http::client()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?
+        .post(&endpoint)
+        .bearer_auth(&final_token)
+        .header("Accept", "application/json")
+        .json(&body)
+        .send()
+        .map_err(|_| anyhow::anyhow!("模型校验连接失败或超时，请检查接口 URL 和网络"))?;
+    let status = response.status();
+    if !status.is_success() {
+        let mut bytes = Vec::new();
+        let _ = response.take(64 * 1024).read_to_end(&mut bytes);
+        let detail = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| {
+                v["error"]["message"]
+                    .as_str()
+                    .or_else(|| v["message"].as_str())
+                    .or_else(|| v["error"].as_str())
+                    .map(ToOwned::to_owned)
+            })
+            .unwrap_or_else(|| "接口或模型不可用".to_owned());
+        anyhow::bail!("模型校验失败（HTTP {}）：{}", status.as_u16(), detail);
+    }
+    Ok(())
+}
+
 fn client() -> Result<Client> {
     Ok(crate::http::client()
         .connect_timeout(Duration::from_secs(15))
