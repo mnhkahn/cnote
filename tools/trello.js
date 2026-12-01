@@ -121,18 +121,42 @@
   const start=plannedStart(card);
   return Number.isFinite(start)?start:timestamp(card.due);
  }
- function actualDuration(card){
-  const seconds=card.homeworkDurationSeconds;
-  if(!Number.isSafeInteger(seconds)||seconds<0)return '';
+ const liveDurations=new Map();
+ let durationTimer=0;
+ function actualDurationSeconds(card,now=Date.now()){
+  const base=Number.isSafeInteger(card.homeworkDurationSeconds)&&card.homeworkDurationSeconds>=0?card.homeworkDurationSeconds:null;
+  const start=startedAt(card);
+  if(start)return (base??0)+Math.max(0,Math.floor((now-start)/1000));
+  return base;
+ }
+ function actualDuration(card,now=Date.now()){
+  const seconds=actualDurationSeconds(card,now);
+  if(seconds===null)return '';
   const minutes=Math.floor(seconds/60),rest=seconds%60;
   if(!minutes)return `${rest} 秒`;
   return rest?`${minutes} 分钟 ${rest} 秒`:`${minutes} 分钟`;
  }
- function durationStatus(card){
-  const plan=plannedMinutes(card),actual=card.homeworkDurationSeconds;
-  if(plan===null||!Number.isSafeInteger(actual)||actual<0)return '';
+ function durationStatus(card,now=Date.now()){
+  const plan=plannedMinutes(card),actual=actualDurationSeconds(card,now);
+  if(plan===null||actual===null)return '';
   if(actual>plan*60)return 'over';
   return actual<plan*60?'under':'';
+ }
+ function trackDuration(el,card){liveDurations.set(el,card);}
+ function stopDurationTimer(){if(durationTimer){clearInterval(durationTimer);durationTimer=0;}}
+ function tickDurations(){
+  const now=Date.now();
+  for(const [el,card] of liveDurations){
+   if(!el.isConnected||!startedAt(card)){liveDurations.delete(el);continue;}
+   el.textContent=actualDuration(card,now)||'—';
+   el.dataset.durationStatus=durationStatus(card,now);
+  }
+  if(!liveDurations.size)stopDurationTimer();
+ }
+ function syncDurationTimer(){
+  for(const [el,card] of liveDurations){if(!el.isConnected||!startedAt(card))liveDurations.delete(el);}
+  if(liveDurations.size&&!durationTimer)durationTimer=setInterval(tickDurations,1000);
+  else if(!liveDurations.size)stopDurationTimer();
  }
  const grade=card=>description(card).match(/^[ \t]*打分结果[ \t]*[:：][ \t]*([^\r\n]*)/m)?.[1].trim()||'';
  function homeworkType(card){
@@ -307,6 +331,7 @@
     const isProgress=column.field==='progress';
     const cell=node('td',isProgress?null:value,column.cls);row.append(cell);
     if(column.status)cell.dataset.durationStatus=column.status(card);
+    if(column.cls==='trello-actual-duration'&&startedAt(card))trackDuration(cell,card);
     const start=isProgress&&startedAt(card);
     if(isProgress){
      const pill=node('span',value,'trello-progress-label');
@@ -329,7 +354,7 @@
    row.onclick=event=>{if(!event.target.closest('button,select,.trello-editable'))showDetail(card);};body.append(row);
   }
   if(!daily.length){const row=node('tr'),cell=node('td','当天没有到期卡片','trello-empty');cell.colSpan=columns.length+1;row.append(cell);body.append(row);}
-  table.append(body);content.append(table);if(!daily.length)message('当天没有到期卡片，可选择其他日期。');else message('');
+  table.append(body);content.append(table);syncDurationTimer();if(!daily.length)message('当天没有到期卡片，可选择其他日期。');else message('');
 
  }
  function openTitleSortMenu(trigger){
@@ -807,10 +832,11 @@
   display(initial);
   return reload;
  }
- function renderHomework(container,manualContainer,card,attachments,epoch,saved,refreshReviews,applyCard,rememberReview,draft){
+ function renderHomework(container,manualContainer,card,attachments,epoch,saved,refreshReviews,applyCard,rememberReview,draft,aiConfigured=true){
   const fields=homeworkFields(card);
   const section=node('section',null,'trello-homework-review'),status=node('p'),actions=node('div',null,'trello-homework-actions');status.setAttribute('role','status');
   const reading=fields.kind==='reading';
+  const canAutoGrade=reading||aiConfigured;
   const candidates=attachments.filter(a=>a.isUpload!==false&&(reading?/^audio\//.test(a.mimeType||'')||/\.(m4a|mp3|wav|webm|ogg|aac|flac|amr|3gp|opus)$/i.test(a.name||''):/^image\/(jpeg|png|webp)$/.test(a.mimeType||'')||/\.(jpe?g|png|webp)$/i.test(a.name||''))).sort((a,b)=>String(b.date||b.id).localeCompare(String(a.date||a.id)));
   const attachment=candidates[0];
   // Tablet attachments carry one UUID per submission. Keep older submissions out.
@@ -825,7 +851,8 @@
    actions.replaceChildren();
    send('review_homework',extra,status,'正在阅卷并保存结果…','阅卷失败：',cacheKey());
   },'primary');
-  section.append(node('h3','自动阅卷'),submit,status,actions);
+  if(canAutoGrade)section.append(node('h3','自动阅卷'),submit,status,actions);
+  else section.append(node('h3','自动阅卷'),status,actions);
   const manual=node('details',null,'trello-manual-review'),form=node('form');
   const grade=node('select'),feedback=node('textarea'),manualStatus=node('p'),manualActions=node('div',null,'trello-homework-actions');
   grade.id='trello-manual-grade';grade.required=true;
@@ -849,9 +876,9 @@
   };
   form.append(gradeLabel,grade,feedbackLabel,feedback,manualSubmit);
   manual.append(node('summary','手动批改'),form,manualStatus,manualActions);
-  manualContainer.replaceChildren(manual);if(fields.kind)container.append(section);
+  manualContainer.replaceChildren(manual);
   function sync(){
-   submit.disabled=publicationPending||working||loading||!!missing();
+   submit.disabled=!canAutoGrade||publicationPending||working||loading||!!missing();
    manualSubmit.disabled=grade.disabled=feedback.disabled=publicationPending||working;
   }
   async function send(op,extra,target,progress,failure,key){
@@ -895,7 +922,8 @@
   const cached=fields.kind?homeworkResults.get(cacheKey()):null;
   const initial=saved&&(fields.kind||saved.input?.kind==='manual'||saved.published===false)?saved:cached;
   const hasAutoResult=initial&&initial.input?.kind!=='manual';
-  status.textContent=missing();
+  if(fields.kind&&(canAutoGrade||hasAutoResult))container.append(section);
+  status.textContent=canAutoGrade?missing():'';
   if(initial)display(initial);
   sync();
  }
@@ -915,6 +943,7 @@
     if(!column.field||readOnly()){
      const text=node('span',value,column.cls);
      if(column.status)text.dataset.durationStatus=column.status(full);
+     if(column.cls==='trello-actual-duration'&&startedAt(full))trackDuration(text,full);
      field.append(text);
     }
     else{
@@ -925,6 +954,7 @@
     }
     fields.append(field);
    }
+   syncDurationTimer();
   };
   const renderDescription=()=>{
    const heading=node('div',null,'trello-description-heading');heading.append(node('h3','描述'));
@@ -956,7 +986,7 @@
    const renderReview=()=>{
     reviewContainer.replaceChildren();
     if(manualContainer)renderHomework(reviewContainer,manualContainer,full,data.attachments||[],epoch,savedReview,refreshReviews,applyCard,
-      result=>{savedReview=result;},manualDraft);
+      result=>{savedReview=result;},manualDraft,data.homework_ai_configured!==false);
    };
    body.append(reviewContainer);renderReview();
    body.append(node('h3','附件'));
@@ -978,5 +1008,5 @@
    if(data.partial)body.append(node('p','部分信息加载失败，请关闭后重试，或打开 Trello 查看。'));if(!readOnly()||!data.attachments?.length)body.append(button(readOnly()?'在 Trello 打开':'在 Trello 查看完整卡片',()=>openLink(full.url||card.url),'primary'));
   }catch(error){if(epoch===detailEpoch){body.replaceChildren(node('p',error.message),button('重试',()=>showDetail(card)),button('在 Trello 打开',()=>openLink(card.url)));}}
  }
- window.cnoteTrello={receive,refresh,account,setRefreshInterval,hide(){active=false;if(editingCell&&!editingCell.saving)editingCell.finish();dismissTableMenu?.();root.querySelector('.trello-delete-dialog[open]')?.close();stopAutoRefresh();detailEpoch++;removeDetail();},show(){active=true;if(loaded){resumeAutoRefresh();return;}loaded=true;board=window.cnoteTools.state.trelloBoard||'';shell();render();restore();}};
+ window.cnoteTrello={receive,refresh,account,setRefreshInterval,hide(){active=false;if(editingCell&&!editingCell.saving)editingCell.finish();dismissTableMenu?.();root.querySelector('.trello-delete-dialog[open]')?.close();stopAutoRefresh();stopDurationTimer();detailEpoch++;removeDetail();},show(){active=true;if(loaded){resumeAutoRefresh();syncDurationTimer();return;}loaded=true;board=window.cnoteTools.state.trelloBoard||'';shell();render();restore();}};
 })();

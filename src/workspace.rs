@@ -311,13 +311,15 @@ unsafe extern "C" {
         ai_has_token: std::ffi::c_int,
         context: *mut std::ffi::c_void,
         logout_callback: extern "C" fn(*mut std::ffi::c_void),
-        callback: extern "C" fn(
+        save_ai_callback: extern "C" fn(
             *mut std::ffi::c_void,
-            u64,
             *const std::ffi::c_char,
             *const std::ffi::c_char,
             *const std::ffi::c_char,
-        ),
+            *mut std::ffi::c_char,
+            usize,
+        ) -> std::ffi::c_int,
+        callback: extern "C" fn(*mut std::ffi::c_void, u64),
     ) -> std::ffi::c_int;
     fn cnote_workspace_test_navigation(index: u32, shift: std::ffi::c_int);
 }
@@ -436,39 +438,73 @@ pub fn open_settings(
         let tx = unsafe { &*context.cast::<Sender>() };
         let _ = tx.send(Command::Web(serde_json::json!({"type":"logout"})));
     }
-    extern "C" fn selected(
-        context: *mut std::ffi::c_void,
-        minutes: u64,
+    extern "C" fn save_ai(
+        _context: *mut std::ffi::c_void,
         ai_url: *const c_char,
         ai_token: *const c_char,
         ai_model: *const c_char,
-    ) {
+        err_buf: *mut c_char,
+        err_len: usize,
+    ) -> std::ffi::c_int {
+        let url = if ai_url.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(ai_url) }
+                .to_string_lossy()
+                .trim()
+                .to_owned()
+        };
+        let token = if ai_token.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(ai_token) }
+                .to_string_lossy()
+                .trim()
+                .to_owned()
+        };
+        let model = if ai_model.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(ai_model) }
+                .to_string_lossy()
+                .trim()
+                .to_owned()
+        };
+        let result = if url.is_empty() && token.is_empty() && model.is_empty() {
+            crate::homework::clear_ai_config()
+        } else {
+            crate::homework::save_ai_config(&url, &token, &model)
+        };
+        match result {
+            Ok(_) => 1,
+            Err(err) => {
+                if !err_buf.is_null() && err_len > 1 {
+                    let msg = err.to_string();
+                    let bytes = msg.as_bytes();
+                    let max_copy = err_len - 1;
+                    let mut copy_len = bytes.len().min(max_copy);
+                    while copy_len > 0 && !msg.is_char_boundary(copy_len) {
+                        copy_len -= 1;
+                    }
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(
+                            bytes.as_ptr(),
+                            err_buf.cast::<u8>(),
+                            copy_len,
+                        );
+                        *err_buf.add(copy_len) = 0;
+                    }
+                }
+                0
+            }
+        }
+    }
+    extern "C" fn selected(context: *mut std::ffi::c_void, minutes: u64) {
         let tx = unsafe { Box::from_raw(context.cast::<Sender>()) };
         if TRELLO_REFRESH_INTERVALS.contains(&minutes) {
             let _ = tx.send(Command::Web(
                 serde_json::json!({"type":"trello_refresh_interval","minutes":minutes}),
             ));
-        }
-        if !ai_url.is_null() && !ai_token.is_null() && !ai_model.is_null() {
-            let url = unsafe { CStr::from_ptr(ai_url) }
-                .to_string_lossy()
-                .trim()
-                .to_owned();
-            let token = unsafe { CStr::from_ptr(ai_token) }
-                .to_string_lossy()
-                .trim()
-                .to_owned();
-            let model = unsafe { CStr::from_ptr(ai_model) }
-                .to_string_lossy()
-                .trim()
-                .to_owned();
-            std::thread::spawn(move || {
-                if url.is_empty() && token.is_empty() && model.is_empty() {
-                    let _ = crate::homework::clear_ai_config();
-                } else {
-                    let _ = crate::homework::save_ai_config(&url, &token, &model);
-                }
-            });
         }
     }
 
@@ -493,6 +529,7 @@ pub fn open_settings(
             ai_has_token,
             context.cast(),
             logout,
+            save_ai,
             selected,
         )
     };

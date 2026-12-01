@@ -152,8 +152,19 @@ static BOOL testSettings;
 @interface CNoteSettingsTarget : NSObject
 @property(nonatomic, assign) void *context;
 @property(nonatomic, assign) void (*logoutCallback)(void *);
+@property(nonatomic, assign) int (*saveAiCallback)(void *, const char *, const char *, const char *, char *, size_t);
 @property(nonatomic, weak) NSTextField *statusLabel;
+@property(nonatomic, weak) NSAlert *alert;
+@property(nonatomic, weak) NSWindow *parent;
+@property(nonatomic, weak) NSTabView *tabs;
+@property(nonatomic, weak) NSTabViewItem *homeworkTab;
+@property(nonatomic, weak) NSTextField *urlField;
+@property(nonatomic, weak) NSSecureTextField *tokenField;
+@property(nonatomic, weak) NSTextField *modelField;
+@property(nonatomic, weak) NSTextField *errorLabel;
+@property(nonatomic, assign) BOOL aiHasToken;
 - (void)logoutClicked:(NSButton *)sender;
+- (void)saveClicked:(NSButton *)sender;
 @end
 
 @implementation CNoteSettingsTarget
@@ -162,6 +173,69 @@ static BOOL testSettings;
     sender.title = @"已退出登录";
     if (self.statusLabel) self.statusLabel.stringValue = @"OneDrive：已退出登录";
     if (self.logoutCallback) self.logoutCallback(self.context);
+}
+- (void)showAiError:(NSString *)message focus:(NSView *)field {
+    self.errorLabel.stringValue = message ?: @"保存模型配置失败";
+    if (self.tabs && self.homeworkTab) {
+        [self.tabs selectTabViewItem:self.homeworkTab];
+    }
+    if (field && self.alert.window) {
+        [self.alert.window makeFirstResponder:field];
+    }
+}
+- (void)saveClicked:(NSButton *)sender {
+    (void)sender;
+    if (self.alert.window) {
+        [self.alert.window makeFirstResponder:nil];
+    }
+    NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+    NSString *u = [self.urlField.stringValue stringByTrimmingCharactersInSet:ws] ?: @"";
+    NSString *t = [self.tokenField.stringValue stringByTrimmingCharactersInSet:ws] ?: @"";
+    NSString *m = [self.modelField.stringValue stringByTrimmingCharactersInSet:ws] ?: @"";
+
+    if (u.length > 0 || t.length > 0 || m.length > 0) {
+        if (u.length == 0) {
+            [self showAiError:@"请填写模型接口 URL" focus:self.urlField];
+            return;
+        }
+        NSURL *parsed = [NSURL URLWithString:u];
+        NSString *scheme = parsed.scheme.lowercaseString;
+        if (!parsed || !parsed.host.length || (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"])) {
+            [self showAiError:@"模型接口 URL 必须以 http:// 或 https:// 开头" focus:self.urlField];
+            return;
+        }
+        if (t.length == 0 && !self.aiHasToken) {
+            [self showAiError:@"请填写 API Token" focus:self.tokenField];
+            return;
+        }
+        if (t.length > 2048) {
+            [self showAiError:@"API Token 过长" focus:self.tokenField];
+            return;
+        }
+        if (m.length == 0) {
+            [self showAiError:@"请填写模型名称" focus:self.modelField];
+            return;
+        }
+        if (m.length > 200) {
+            [self showAiError:@"模型名称过长" focus:self.modelField];
+            return;
+        }
+    }
+
+    if (self.saveAiCallback) {
+        char errBuf[512] = {0};
+        int ok = self.saveAiCallback(self.context, u.UTF8String, t.UTF8String, m.UTF8String, errBuf, sizeof(errBuf));
+        if (!ok) {
+            NSString *msg = errBuf[0] ? [NSString stringWithUTF8String:errBuf] : @"保存模型配置失败";
+            [self showAiError:msg focus:nil];
+            return;
+        }
+    }
+
+    self.errorLabel.stringValue = @"";
+    if (self.parent && self.alert.window) {
+        [self.parent endSheet:self.alert.window returnCode:NSAlertFirstButtonReturn];
+    }
 }
 @end
 
@@ -172,7 +246,8 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
                                   const char *ai_url, const char *ai_model, int ai_has_token,
                                   void *context,
                                   void (*logout_callback)(void *),
-                                  void (*callback)(void *, uint64_t, const char *, const char *, const char *)) {
+                                  int (*save_ai_callback)(void *, const char *, const char *, const char *, char *, size_t),
+                                  void (*callback)(void *, uint64_t)) {
     NSWindow *parent = NSApp.mainWindow;
     if (!parent || parent.attachedSheet || settingsSheet) return 0;
 
@@ -182,26 +257,31 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
     NSButton *save = [alert addButtonWithTitle:@"保存"];
     [alert addButtonWithTitle:@"取消"].keyEquivalent = @"\e";
 
-    NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 390, 244)];
+    NSTabView *tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 390, 266)];
 
     // Tab 1: 通用
     NSTabViewItem *generalTab = [[NSTabViewItem alloc] initWithIdentifier:@"general"];
     generalTab.label = @"通用";
-    NSView *generalView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 370, 200)];
+    NSView *generalView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 370, 222)];
     NSString *accountText = (authenticated && account && account[0])
         ? [NSString stringWithFormat:@"OneDrive：%@", [NSString stringWithUTF8String:account]]
         : (authenticated ? @"OneDrive：已登录" : @"OneDrive：未登录");
     NSTextField *accountLabel = [NSTextField labelWithString:accountText];
-    accountLabel.frame = NSMakeRect(16, 154, 338, 22);
+    accountLabel.frame = NSMakeRect(16, 176, 338, 22);
 
     CNoteSettingsTarget *target = [[CNoteSettingsTarget alloc] init];
     target.context = context;
     target.logoutCallback = logout_callback;
+    target.saveAiCallback = save_ai_callback;
     target.statusLabel = accountLabel;
+    target.alert = alert;
+    target.parent = parent;
+    target.tabs = tabs;
+    target.aiHasToken = ai_has_token != 0;
     settingsTarget = target;
 
     NSButton *logoutButton = [NSButton buttonWithTitle:@"退出登录 OneDrive" target:target action:@selector(logoutClicked:)];
-    logoutButton.frame = NSMakeRect(16, 114, 156, 30);
+    logoutButton.frame = NSMakeRect(16, 136, 156, 30);
     logoutButton.enabled = authenticated != 0;
 
     [generalView addSubview:accountLabel];
@@ -212,11 +292,11 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
     // Tab 2: 作业
     NSTabViewItem *homeworkTab = [[NSTabViewItem alloc] initWithIdentifier:@"homework"];
     homeworkTab.label = @"作业";
-    NSView *homeworkView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 370, 200)];
+    NSView *homeworkView = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 370, 222)];
 
     NSTextField *refreshLabel = [NSTextField labelWithString:@"刷新间隔"];
-    refreshLabel.frame = NSMakeRect(12, 166, 72, 20);
-    NSPopUpButton *choices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(88, 162, 160, 26) pullsDown:NO];
+    refreshLabel.frame = NSMakeRect(12, 188, 72, 20);
+    NSPopUpButton *choices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(88, 184, 160, 26) pullsDown:NO];
     choices.accessibilityLabel = @"作业自动刷新间隔";
     for (size_t i = 0; i < count; i++) {
         [choices addItemWithTitle:[NSString stringWithFormat:@"%llu 分钟", (unsigned long long)intervals[i]]];
@@ -225,26 +305,39 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
     [choices selectItemWithTag:(NSInteger)current];
 
     NSTextField *urlLabel = [NSTextField labelWithString:@"接口 URL"];
-    urlLabel.frame = NSMakeRect(12, 126, 72, 20);
-    NSTextField *urlField = [[NSTextField alloc] initWithFrame:NSMakeRect(88, 124, 266, 24)];
+    urlLabel.frame = NSMakeRect(12, 148, 72, 20);
+    NSTextField *urlField = [[NSTextField alloc] initWithFrame:NSMakeRect(88, 146, 266, 24)];
     urlField.placeholderString = @"https://api.openai.com/v1";
     if (ai_url && ai_url[0]) urlField.stringValue = [NSString stringWithUTF8String:ai_url];
 
     NSTextField *tokenLabel = [NSTextField labelWithString:@"API Token"];
-    tokenLabel.frame = NSMakeRect(12, 92, 72, 20);
-    NSSecureTextField *tokenField = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(88, 90, 266, 24)];
+    tokenLabel.frame = NSMakeRect(12, 114, 72, 20);
+    NSSecureTextField *tokenField = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(88, 112, 266, 24)];
     tokenField.placeholderString = ai_has_token ? @"已保存（留空则保持不变）" : @"粘贴 API Token";
 
     NSTextField *modelLabel = [NSTextField labelWithString:@"模型名称"];
-    modelLabel.frame = NSMakeRect(12, 58, 72, 20);
-    NSTextField *modelField = [[NSTextField alloc] initWithFrame:NSMakeRect(88, 56, 266, 24)];
+    modelLabel.frame = NSMakeRect(12, 80, 72, 20);
+    NSTextField *modelField = [[NSTextField alloc] initWithFrame:NSMakeRect(88, 78, 266, 24)];
     modelField.placeholderString = @"gpt-4o-mini / qwen-vl-max";
     if (ai_model && ai_model[0]) modelField.stringValue = [NSString stringWithUTF8String:ai_model];
 
     NSTextField *hint = [NSTextField wrappingLabelWithString:@"模型用于口算与听写自动阅卷（OpenAI 兼容接口），Token 存系统钥匙串。全部留空保存可清除模型配置。"];
-    hint.frame = NSMakeRect(12, 10, 342, 36);
+    hint.frame = NSMakeRect(12, 32, 342, 36);
     hint.font = [NSFont systemFontOfSize:11];
     hint.textColor = [NSColor secondaryLabelColor];
+
+    NSTextField *errorLabel = [NSTextField wrappingLabelWithString:@""];
+    errorLabel.frame = NSMakeRect(12, 6, 342, 22);
+    errorLabel.font = [NSFont systemFontOfSize:11];
+    errorLabel.textColor = [NSColor systemRedColor];
+
+    target.homeworkTab = homeworkTab;
+    target.urlField = urlField;
+    target.tokenField = tokenField;
+    target.modelField = modelField;
+    target.errorLabel = errorLabel;
+    save.target = target;
+    save.action = @selector(saveClicked:);
 
     [homeworkView addSubview:refreshLabel];
     [homeworkView addSubview:choices];
@@ -255,6 +348,7 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
     [homeworkView addSubview:modelLabel];
     [homeworkView addSubview:modelField];
     [homeworkView addSubview:hint];
+    [homeworkView addSubview:errorLabel];
     homeworkTab.view = homeworkView;
     [tabs addTabViewItem:homeworkTab];
 
@@ -265,22 +359,19 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
         if (!parent.visible || parent.attachedSheet) {
             settingsSheet = nil;
             settingsTarget = nil;
-            callback(context, 0, NULL, NULL, NULL);
+            callback(context, 0);
             return;
         }
         [alert beginSheetModalForWindow:parent completionHandler:^(NSModalResponse response) {
             if (response == NSAlertFirstButtonReturn) {
                 uint64_t minutes = (uint64_t)choices.selectedTag;
-                const char *u = urlField.stringValue.UTF8String;
-                const char *t = tokenField.stringValue.UTF8String;
-                const char *m = modelField.stringValue.UTF8String;
                 settingsSheet = nil;
                 settingsTarget = nil;
-                callback(context, minutes, u, t, m);
+                callback(context, minutes);
             } else {
                 settingsSheet = nil;
                 settingsTarget = nil;
-                callback(context, 0, NULL, NULL, NULL);
+                callback(context, 0);
             }
         }];
         if (testSettings) {

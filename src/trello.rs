@@ -1162,7 +1162,7 @@ pub fn request(v: Value) -> Result<Value> {
                 apply_homework_activity(std::slice::from_mut(&mut card), actions);
             }
             Ok(
-                json!({"card":card,"attachments":attachments.as_ref().ok(),"actions":actions.as_ref().ok(),"partial":attachments.is_err()||actions.is_err(),"homework_review":review::latest(id).ok().flatten()}),
+                json!({"card":card,"attachments":attachments.as_ref().ok(),"actions":actions.as_ref().ok(),"partial":attachments.is_err()||actions.is_err(),"homework_review":review::latest(id).ok().flatten(),"homework_ai_configured":crate::homework::has_valid_ai_config()}),
             )
         }
         _ => unreachable!(),

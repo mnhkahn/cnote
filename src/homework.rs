@@ -31,6 +31,21 @@ pub fn load_ai_config() -> Result<Option<AiConfig>> {
     }
 }
 
+pub fn is_valid_ai_config(config: &AiConfig) -> bool {
+    normalize_base_url(&config.url).is_ok()
+        && !config.token.trim().is_empty()
+        && config.token.trim().len() <= 2048
+        && !config.model.trim().is_empty()
+        && config.model.trim().len() <= 200
+}
+
+pub fn has_valid_ai_config() -> bool {
+    load_ai_config()
+        .ok()
+        .flatten()
+        .is_some_and(|c| is_valid_ai_config(&c))
+}
+
 pub fn save_ai_config(url: &str, token: &str, model: &str) -> Result<Value> {
     let url = normalize_base_url(url)?;
     let model = model.trim().to_owned();
