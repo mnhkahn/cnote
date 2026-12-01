@@ -109,9 +109,7 @@ fn chat_completions_endpoint(base: &str) -> String {
 
 fn models_endpoint(base: &str) -> String {
     let trimmed = base.trim_end_matches('/');
-    let root = trimmed
-        .strip_suffix("/chat/completions")
-        .unwrap_or(trimmed);
+    let root = trimmed.strip_suffix("/chat/completions").unwrap_or(trimmed);
     format!("{root}/models")
 }
 
