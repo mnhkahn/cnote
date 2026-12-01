@@ -142,7 +142,10 @@ fn review_vision_with(
     );
     let words: Vec<String> = if kind == "dictation" {
         let raw = v["words"].as_str().unwrap_or_default().trim();
-        anyhow::ensure!(!raw.is_empty() && raw.len() <= 15000, "请补全有效的听写词表");
+        anyhow::ensure!(
+            !raw.is_empty() && raw.len() <= 15000,
+            "请补全有效的听写词表"
+        );
         parse_word_list(raw)
     } else {
         Vec::new()
@@ -327,7 +330,9 @@ fn parse_word_list(raw: &str) -> Vec<String> {
         .filter(|line| !line.is_empty())
         .map(|line| {
             let stripped = line
-                .trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | '、' | ')' | '）' | '-' | '*' | ' '))
+                .trim_start_matches(|c: char| {
+                    c.is_ascii_digit() || matches!(c, '.' | '、' | ')' | '）' | '-' | '*' | ' ')
+                })
                 .trim();
             if stripped.is_empty() {
                 line.to_owned()
@@ -358,10 +363,11 @@ fn compute_grade(correct: usize, total: usize, provisional: bool) -> &'static st
 }
 
 fn grade_arithmetic(parsed: &Value) -> Result<Value> {
-    let raw_items = parsed["items"]
-        .as_array()
-        .context("模型未返回题目列表")?;
-    anyhow::ensure!(!raw_items.is_empty(), "未识别到口算题目，请换一张更清晰的图片");
+    let raw_items = parsed["items"].as_array().context("模型未返回题目列表")?;
+    anyhow::ensure!(
+        !raw_items.is_empty(),
+        "未识别到口算题目，请换一张更清晰的图片"
+    );
     let mut items = Vec::with_capacity(raw_items.len());
     let mut correct = 0usize;
     let mut incorrect = 0usize;
@@ -492,7 +498,11 @@ fn tokenize_english(text: &str) -> Vec<String> {
     let mut current = String::new();
     for ch in text.chars() {
         if ch.is_ascii_alphanumeric() || ch == '\'' || ch == '’' {
-            current.push(if ch == '’' { '\'' } else { ch.to_ascii_lowercase() });
+            current.push(if ch == '’' {
+                '\''
+            } else {
+                ch.to_ascii_lowercase()
+            });
         } else if !current.is_empty() {
             let trimmed = current.trim_matches('\'');
             if !trimmed.is_empty() {
@@ -542,7 +552,11 @@ fn grade_reading(reference: &str, transcript: &str) -> Value {
         }
     }
 
-    let accuracy = if n == 0 { 0.0 } else { matched as f64 / n as f64 };
+    let accuracy = if n == 0 {
+        0.0
+    } else {
+        matched as f64 / n as f64
+    };
     let grade = if n == 0 {
         ""
     } else if accuracy >= 0.95 {
@@ -646,7 +660,11 @@ impl<'a> ExprParser<'a> {
             if op == b'+' || op == b'-' {
                 self.pos += 1;
                 let right = self.parse_term()?;
-                left = if op == b'+' { left + right } else { left - right };
+                left = if op == b'+' {
+                    left + right
+                } else {
+                    left - right
+                };
             } else {
                 break;
             }

@@ -474,10 +474,10 @@ pub fn open_settings(
 
     let existing = crate::homework::load_ai_config().ok().flatten();
     let account_c = CString::new(account).unwrap_or_default();
-    let ai_url = CString::new(existing.as_ref().map(|c| c.url.as_str()).unwrap_or(""))
-        .unwrap_or_default();
-    let ai_model = CString::new(existing.as_ref().map(|c| c.model.as_str()).unwrap_or(""))
-        .unwrap_or_default();
+    let ai_url =
+        CString::new(existing.as_ref().map(|c| c.url.as_str()).unwrap_or("")).unwrap_or_default();
+    let ai_model =
+        CString::new(existing.as_ref().map(|c| c.model.as_str()).unwrap_or("")).unwrap_or_default();
     let ai_has_token = i32::from(existing.as_ref().is_some_and(|c| !c.token.is_empty()));
 
     let context = Box::into_raw(Box::new(tx));
