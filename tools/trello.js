@@ -292,9 +292,9 @@
   const daily=cards.filter(c=>!c.closed&&dueDay(c)===dayKey(selected));
   const table=node('table',null,'trello-table');table.setAttribute('aria-label','当天 Trello 任务');
   const widths=node('colgroup');
-  const indexCol=node('col');indexCol.style.width='38px';widths.append(indexCol,node('col'));
+  const indexCol=node('col');indexCol.style.width='30px';widths.append(indexCol,node('col'));
   const head=node('thead'),heading=node('tr');
-  const indexHeader=node('th','序号','trello-index');indexHeader.scope='col';heading.append(indexHeader);
+  const indexHeader=node('th','#','trello-index');indexHeader.scope='col';indexHeader.setAttribute('aria-label','序号');heading.append(indexHeader);
   const titleHeader=node('th');titleHeader.scope='col';
   if(titleSort)titleHeader.setAttribute('aria-sort',titleSort===1?'ascending':'descending');
   const sortTitle=button('标题',()=>openTitleSortMenu(sortTitle),'trello-title-sort');
