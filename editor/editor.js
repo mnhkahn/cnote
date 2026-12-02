@@ -17,7 +17,7 @@
  const safeURL=u=>{try{return ['https:','http:','mailto:'].includes(new URL(u).protocol);}catch{return false;}};
  function sanitize(html){
   const doc=new DOMParser().parseFromString(html,'text/html');
-  const allowed=new Set('P DIV SPAN BR H1 H2 H3 H4 H5 H6 STRONG B EM I U S STRIKE CODE PRE BLOCKQUOTE UL OL LI TABLE THEAD TBODY TFOOT TR TD TH INPUT LABEL A IMG HR SUB SUP'.split(' '));
+  const allowed=new Set('P DIV SPAN BR H1 H2 H3 H4 H5 H6 STRONG B EM I U S STRIKE MARK CODE PRE BLOCKQUOTE UL OL LI TABLE THEAD TBODY TFOOT TR TD TH INPUT LABEL A IMG HR SUB SUP'.split(' '));
   const forbidden=new Set(['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','FORM','LINK','META','BASE','SVG','MATH','TEMPLATE']);
   for(const el of [...doc.body.querySelectorAll('*')]){
    if(forbidden.has(el.tagName)){el.remove();continue;}
@@ -196,7 +196,7 @@
  function command(cmd,value){if(!id)return;restore();document.execCommand(cmd,false,value??null);remember();changed();}
  const shortcuts=[
   ['bold','加粗','b'],['italic','斜体','i'],['underline','下划线','u'],['strikeThrough','删除线','x',true],
-  ['inlineCode','行内代码','e'],['codeBlock','代码块','c',true],['link','插入或编辑链接','k'],['unlink','移除链接','k',true],
+  ['highlight','高亮','h',true],['inlineCode','行内代码','e'],['codeBlock','代码块','c',true],['link','插入或编辑链接','k'],['unlink','移除链接','k',true],
   ['paragraph','正文','0',false,true],['heading1','一级标题','1',false,true],['heading2','二级标题','2',false,true],['heading3','三级标题','3',false,true],
   ['insertOrderedList','有序列表','7',true],['insertUnorderedList','无序列表','8',true],['task','待办事项','9',true],['quote','引用','b',true],
   ['outdent','减少缩进','['],['indent','增加缩进',']'],['removeFormat','清除格式','\\',true],
@@ -212,6 +212,16 @@
   const node=getSelection()?.anchorNode,code=(node?.nodeType===1?node:node?.parentElement)?.closest('code');
   if(code&&editor.contains(code)){const parent=code.parentElement,copy=parent.cloneNode(true),index=[...parent.childNodes].indexOf(code),plain=copy.childNodes[index];plain.replaceWith(...plain.childNodes);const r=document.createRange();if(parent===editor)r.selectNodeContents(parent);else r.selectNode(parent);selection=r;insert(parent===editor?copy.innerHTML:copy.outerHTML);}
   else {const code=text('code',getSelection()?.toString().replace(/\n+$/,'')||'代码');insert(code.outerHTML);}
+ }
+ function highlight(){
+  const node=getSelection()?.anchorNode,mark=(node?.nodeType===1?node:node?.parentElement)?.closest('mark');
+  if(mark&&editor.contains(mark)){const parent=mark.parentElement,copy=parent.cloneNode(true),index=[...parent.childNodes].indexOf(mark),plain=copy.childNodes[index];plain.replaceWith(...plain.childNodes);const r=document.createRange();if(parent===editor)r.selectNodeContents(parent);else r.selectNode(parent);selection=r;insert(parent===editor?copy.innerHTML:copy.outerHTML);}
+  else {const mark=text('mark',getSelection()?.toString().replace(/\n+$/,'')||'高亮文字');insert(mark.outerHTML);}
+ }
+ function callout(){
+  const node=getSelection()?.anchorNode,box=(node?.nodeType===1?node:node?.parentElement)?.closest('.note-callout');
+  if(box&&editor.contains(box)){const p=document.createElement('p');p.innerHTML=box.innerHTML||'<br>';const r=document.createRange();r.selectNode(box);selection=r;insert(p.outerHTML);}
+  else {const content=getSelection()?.toString().trim()||'高亮内容';const box=document.createElement('div');box.className='note-callout';box.textContent=content;insert(box.outerHTML+'<p><br></p>');}
  }
  function linkDialog(){
   remember();const node=selection?.startContainer,anchor=(node?.nodeType===1?node:node?.parentElement)?.closest('a');
@@ -233,7 +243,7 @@
   if(['findNext','findPrevious'].includes(cmd)&&!findBar.hidden&&!dialog.open&&!window.cnoteTools?.workspace&&(noteFocused()||findBar.contains(document.activeElement))){findNote(cmd==='findNext'?1:-1);return true;}
   if(!noteFocused())return false;
   remember();
-  if(cmd==='inlineCode')inlineCode();else if(cmd==='codeBlock')block('pre');else if(cmd==='quote')block('blockquote');
+  if(cmd==='highlight')highlight();else if(cmd==='inlineCode')inlineCode();else if(cmd==='codeBlock')block('pre');else if(cmd==='quote')block('blockquote');
   else if(cmd==='paragraph')command('formatBlock','p');else if(/^heading[1-3]$/.test(cmd))block('h'+cmd.at(-1));
   else if(cmd==='task')task();else if(cmd==='link')linkDialog();else if(cmd==='table')insertTableDialog();
   else if(cmd==='find')openFind();else if(cmd==='findNext'||cmd==='findPrevious'){openFind();findNote(cmd==='findNext'?1:-1);}
@@ -418,7 +428,7 @@
     dialog.close();insert(h+'</tbody></table><p><br></p>');
    },'primary']]);
  }
- const tools=[['type-bold','加粗','bold'],['type-italic','斜体','italic'],['type-underline','下划线','underline'],['type-strikethrough','删除线','strikeThrough'],['code-slash','代码',inlineCode],null,
+ const tools=[['type-bold','加粗','bold'],['type-italic','斜体','italic'],['type-underline','下划线','underline'],['type-strikethrough','删除线','strikeThrough'],['brush','高亮',highlight],[null,'高亮框',callout,'高亮框'],['code-slash','代码',inlineCode],null,
   [null,'一级标题',()=>command('formatBlock','h1'),'H1'],[null,'二级标题',()=>command('formatBlock','h2'),'H2'],[null,'三级标题',()=>command('formatBlock','h3'),'H3'],null,
   ['list-ul','无序列表','insertUnorderedList'],['list-ol','有序列表','insertOrderedList'],['check2-square','待办事项',task],['table','插入表格',insertTableDialog],null,['unindent','减少缩进','outdent'],['indent','增加缩进','indent'],['arrow-counterclockwise','撤销','undo'],['arrow-clockwise','重做','redo'],['eraser','清除格式','removeFormat'],null,[null,'插入或编辑链接',linkDialog,'链接'],[null,'查找当前笔记',openFind,'查找'],[null,'快捷键说明',showShortcuts,'?']];
  const toolbar=document.getElementById('toolbar');
