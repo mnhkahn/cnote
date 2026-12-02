@@ -291,8 +291,10 @@
   const content=document.getElementById('trello-content');content.replaceChildren();if(busy){content.append(node('p','正在加载看板…','trello-empty'));return;}
   const daily=cards.filter(c=>!c.closed&&dueDay(c)===dayKey(selected));
   const table=node('table',null,'trello-table');table.setAttribute('aria-label','当天 Trello 任务');
-  const widths=node('colgroup');widths.append(node('col'));
+  const widths=node('colgroup');
+  const indexCol=node('col');indexCol.style.width='38px';widths.append(indexCol,node('col'));
   const head=node('thead'),heading=node('tr');
+  const indexHeader=node('th','序号','trello-index');indexHeader.scope='col';heading.append(indexHeader);
   const titleHeader=node('th');titleHeader.scope='col';
   if(titleSort)titleHeader.setAttribute('aria-sort',titleSort===1?'ascending':'descending');
   const sortTitle=button('标题',()=>openTitleSortMenu(sortTitle),'trello-title-sort');
@@ -311,8 +313,9 @@
    const byTitle=titleSort&&titleSort*titleCollator.compare(a.name,b.name);
    return byTitle||taskGroup(a)-taskGroup(b)||plannedOrder(a)-plannedOrder(b)||timestamp(a.due)-timestamp(b.due);
   });
-  for(const card of daily){
+  for(const [index,card] of daily.entries()){
    const row=node('tr',null,'trello-task');row.dataset.completed=String(submitted(card));
+   const indexCell=node('td',String(index+1),'trello-index');
    const titleCell=node('td'),title=button(card.name,()=>showDetail(card),'trello-open-card');titleCell.append(title);
    if(!readOnly()){
     row.oncontextmenu=event=>{
@@ -326,7 +329,7 @@
      const anchor=event.target.getBoundingClientRect();openCardMenu(card,title,anchor.left,anchor.bottom);
     };
    }
-   row.append(titleCell);for(const column of columns){
+   row.append(indexCell,titleCell);for(const column of columns){
     const value=column.value(card)||'—';
     const isProgress=column.field==='progress';
     const cell=node('td',isProgress?null:value,column.cls);row.append(cell);
@@ -353,7 +356,7 @@
    }
    row.onclick=event=>{if(!event.target.closest('button,select,.trello-editable'))showDetail(card);};body.append(row);
   }
-  if(!daily.length){const row=node('tr'),cell=node('td','当天没有到期卡片','trello-empty');cell.colSpan=columns.length+1;row.append(cell);body.append(row);}
+  if(!daily.length){const row=node('tr'),cell=node('td','当天没有到期卡片','trello-empty');cell.colSpan=columns.length+2;row.append(cell);body.append(row);}
   table.append(body);content.append(table);syncDurationTimer();if(!daily.length)message('当天没有到期卡片，可选择其他日期。');else message('');
 
  }

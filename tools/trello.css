@@ -91,6 +91,7 @@
 .trello-manual-review>[role=status]:empty{display:none}
 
 .trello-planned-duration,.trello-actual-duration{font-size:12px;font-variant-numeric:tabular-nums}
+.trello-table .trello-index{padding-inline:4px;text-align:center;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .trello-table :is(.trello-start-at,.trello-completed-at,.trello-due-at,.trello-updated-at){padding-inline:5px;white-space:nowrap}
 .trello-actual-duration[data-duration-status=over]{background:#fff0ac;color:#604600;font-weight:700}
 .trello-actual-duration[data-duration-status=under]{background:#e4f5e7;color:#175b2a}
