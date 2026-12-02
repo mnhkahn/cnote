@@ -213,15 +213,87 @@
   if(code&&editor.contains(code)){const parent=code.parentElement,copy=parent.cloneNode(true),index=[...parent.childNodes].indexOf(code),plain=copy.childNodes[index];plain.replaceWith(...plain.childNodes);const r=document.createRange();if(parent===editor)r.selectNodeContents(parent);else r.selectNode(parent);selection=r;insert(parent===editor?copy.innerHTML:copy.outerHTML);}
   else {const code=text('code',getSelection()?.toString().replace(/\n+$/,'')||'代码');insert(code.outerHTML);}
  }
+ function unwrapNode(el){
+  const parent=el.parentNode;if(!parent)return;
+  while(el.firstChild)parent.insertBefore(el.firstChild,el);
+  el.remove();
+ }
  function highlight(){
-  const node=getSelection()?.anchorNode,mark=(node?.nodeType===1?node:node?.parentElement)?.closest('mark');
-  if(mark&&editor.contains(mark)){const parent=mark.parentElement,copy=parent.cloneNode(true),index=[...parent.childNodes].indexOf(mark),plain=copy.childNodes[index];plain.replaceWith(...plain.childNodes);const r=document.createRange();if(parent===editor)r.selectNodeContents(parent);else r.selectNode(parent);selection=r;insert(parent===editor?copy.innerHTML:copy.outerHTML);}
-  else {const mark=text('mark',getSelection()?.toString().replace(/\n+$/,'')||'高亮文字');insert(mark.outerHTML);}
+  if(!id)return;restore();
+  const s=getSelection();if(!s?.rangeCount)return;
+  const range=s.getRangeAt(0);
+  if(!editor.contains(range.commonAncestorContainer))return;
+  if(range.collapsed){
+   const node=range.startContainer,mark=(node.nodeType===1?node:node.parentElement)?.closest('mark');
+   if(mark&&editor.contains(mark)){unwrapNode(mark);remember();changed();}
+   else{const mark=text('mark','高亮文字');insert(mark.outerHTML);}
+   return;
+  }
+  const root=range.commonAncestorContainer.nodeType===1?range.commonAncestorContainer:range.commonAncestorContainer.parentElement;
+  const startMark=(range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement)?.closest('mark');
+  const endMark=(range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement)?.closest('mark');
+  if(startMark&&startMark===endMark&&editor.contains(startMark)){unwrapNode(startMark);remember();changed();return;}
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  const targets=[];
+  for(let n=walker.nextNode();n;n=walker.nextNode()){
+   if(!n.nodeValue||!range.intersectsNode(n))continue;
+   targets.push(n);
+  }
+  if(!targets.length)return;
+  const nonEmpty=targets.filter(n=>n.nodeValue.trim());
+  if(nonEmpty.length&&nonEmpty.every(n=>n.parentElement?.closest('mark')&&editor.contains(n.parentElement.closest('mark')))){
+   const marks=new Set(nonEmpty.map(n=>n.parentElement.closest('mark')));
+   for(const m of marks)unwrapNode(m);
+   remember();changed();return;
+  }
+  let firstMark=null,lastMark=null;
+  for(const n of targets){
+   let node=n;
+   if(node===range.endContainer&&range.endOffset<node.nodeValue.length)node.splitText(range.endOffset);
+   if(node===range.startContainer&&range.startOffset>0)node=node.splitText(range.startOffset);
+   if(!node.nodeValue.trim()||node.parentElement?.closest('mark'))continue;
+   const mark=document.createElement('mark');
+   node.parentNode.insertBefore(mark,node);
+   mark.append(node);
+   if(!firstMark)firstMark=mark;
+   lastMark=mark;
+  }
+  if(firstMark&&lastMark){
+   const r=document.createRange();r.setStartBefore(firstMark);r.setEndAfter(lastMark);
+   s.removeAllRanges();s.addRange(r);
+  }
+  remember();changed();
  }
  function callout(){
-  const node=getSelection()?.anchorNode,box=(node?.nodeType===1?node:node?.parentElement)?.closest('.note-callout');
-  if(box&&editor.contains(box)){const p=document.createElement('p');p.innerHTML=box.innerHTML||'<br>';const r=document.createRange();r.selectNode(box);selection=r;insert(p.outerHTML);}
-  else {const content=getSelection()?.toString().trim()||'高亮内容';const box=document.createElement('div');box.className='note-callout';box.textContent=content;insert(box.outerHTML+'<p><br></p>');}
+  if(!id)return;restore();
+  const s=getSelection();if(!s?.rangeCount)return;
+  const range=s.getRangeAt(0);
+  if(!editor.contains(range.commonAncestorContainer))return;
+  const anchor=range.startContainer,existing=(anchor.nodeType===1?anchor:anchor.parentElement)?.closest('.note-callout');
+  if(existing&&editor.contains(existing)){
+   const blocks=/^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|TABLE|HR)$/;
+   const hasBlock=[...existing.children].some(c=>blocks.test(c.tagName));
+   if(hasBlock)unwrapNode(existing);
+   else{const p=document.createElement('p');while(existing.firstChild)p.append(existing.firstChild);if(!p.childNodes.length)p.append(document.createElement('br'));existing.replaceWith(p);}
+   remember();changed();return;
+  }
+  if(range.collapsed){
+   const box=document.createElement('div');box.className='note-callout';box.append(text('p','高亮内容'));
+   insert(box.outerHTML+'<p><br></p>');
+   return;
+  }
+  const topBlocks=[...editor.childNodes].filter(n=>range.intersectsNode(n)&&(n.nodeType===1||n.nodeValue?.trim()));
+  if(!topBlocks.length){
+   const box=document.createElement('div');box.className='note-callout';box.append(text('p',range.toString().trim()||'高亮内容'));
+   insert(box.outerHTML+'<p><br></p>');
+   return;
+  }
+  const box=document.createElement('div');box.className='note-callout';
+  editor.insertBefore(box,topBlocks[0]);
+  for(const n of topBlocks)box.append(n);
+  if(!box.nextSibling){const p=document.createElement('p');p.append(document.createElement('br'));editor.append(p);}
+  const r=document.createRange();r.selectNodeContents(box);s.removeAllRanges();s.addRange(r);
+  remember();changed();
  }
  function linkDialog(){
   remember();const node=selection?.startContainer,anchor=(node?.nodeType===1?node:node?.parentElement)?.closest('a');
