@@ -26,7 +26,7 @@ def main():
             tar.add(pages, arcname='pages')
         if source_digest(names) != source_sha or sources() != names: raise RuntimeError('Shared sources changed during packaging; rerun')
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    metadata = dict(protocol=1, version=args.version, commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip()), sourceSha256=source_sha, sha256=digest, features=['notes','trello','onedrive'])
+    metadata = dict(protocol=1, version=args.version, commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(), dirty=bool(subprocess.check_output(['git','status','--porcelain'],cwd=ROOT,text=True).strip()), sourceSha256=source_sha, sha256=digest, features=['notes','trello','onedrive','reminders'])
     (args.out/'shared.json').write_text(json.dumps(metadata,indent=2)+'\n')
     (args.out/'cnote-shared.tar.gz.sha256').write_text(digest+'  cnote-shared.tar.gz\n')
     print(archive)

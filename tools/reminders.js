@@ -15,7 +15,7 @@
    <div id="rem-weekly-wrap" class="rem-field" hidden><label>重复星期</label><div class="rem-weekdays" id="rem-weekdays"><button type="button" class="rem-wd" data-day="1" aria-pressed="false">一</button><button type="button" class="rem-wd" data-day="2" aria-pressed="false">二</button><button type="button" class="rem-wd" data-day="3" aria-pressed="false">三</button><button type="button" class="rem-wd" data-day="4" aria-pressed="false">四</button><button type="button" class="rem-wd" data-day="5" aria-pressed="false">五</button><button type="button" class="rem-wd" data-day="6" aria-pressed="false">六</button><button type="button" class="rem-wd" data-day="7" aria-pressed="false">日</button></div></div>
    <div id="rem-monthday-wrap" class="rem-row" hidden><div class="rem-field" id="rem-month-wrap" hidden><label for="rem-month">月份</label><input id="rem-month" type="number" min="1" max="12" value="1"></div><div class="rem-field"><label for="rem-day">日期（1-31）</label><input id="rem-day" type="number" min="1" max="31" value="1"></div></div>
   </div>
-  <label style="display:flex;align-items:center;gap:8px;font-size:13px"><input id="rem-enabled" type="checkbox" checked> 启用此提醒</label>
+  <label class="rem-check"><input id="rem-enabled" type="checkbox" checked> 启用此提醒</label>
   <p id="rem-dialog-error" class="rem-dialog-error" role="alert"></p>
   <div class="rem-dialog-actions"><button type="button" id="rem-cancel">取消</button><button type="submit" class="primary" id="rem-save">保存</button></div>
  </form></dialog>`;

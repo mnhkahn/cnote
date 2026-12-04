@@ -11,3 +11,4 @@ body.feature-only #mobile-tabs,body.feature-only #mobile-notes,body.feature-only
 /* The native workspace selector and CNote account menu provide this chrome. */
 #drive-tool .drive-heading,#drive-tool .drive-columns,#drive-sort,#drive-order{display:none!important}
 #drive-crumbs:not(:has(button+button)){display:none}
+#reminders-tool{padding:12px}#reminders-tool button{min-height:40px}.rem-card{flex-direction:column;align-items:stretch}.rem-actions{justify-content:flex-end}#rem-toast-host{right:12px;left:12px;max-width:none}

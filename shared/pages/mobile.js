@@ -8,14 +8,15 @@ window.ipc={postMessage:raw=>window.cnoteHost.postMessage(raw)};
  function flush(){if(seq>saved)post({type:'tool_save',seq,state});}
  function settle(){if(pendingBarrier&&saved>=seq){const next=pendingBarrier;pendingBarrier=null;next();}}
  function show(index){
-  if(![0,4,5].includes(index))return;
+  if(![0,4,5,6].includes(index))return;
   if(index!==4)window.cnoteTrello?.hide();
   workspace=index;document.body.classList.toggle('tools-open',index!==0);
   document.getElementById('local-tools').hidden=index===0;
   document.getElementById('trello-tool').hidden=index!==4;document.getElementById('drive-tool').hidden=index!==5;
+  const rem=document.getElementById('reminders-tool');if(rem)rem.hidden=index!==6;
   document.querySelectorAll('[data-workspace]').forEach(b=>b.setAttribute('aria-selected',String(Number(b.dataset.workspace)===index)));
   document.getElementById('mobile-notes').hidden=index!==0;
-  if(index===4&&toolStateReady)window.cnoteTrello.show();if(index===5)window.cnoteDrive.show();
+  if(index===4&&toolStateReady)window.cnoteTrello.show();if(index===5)window.cnoteDrive.show();if(index===6)window.cnoteReminders?.show();
  }
  window.cnoteTools={
   get workspace(){return workspace;},get state(){return state;},show,flush,
@@ -36,6 +37,8 @@ window.ipc={postMessage:raw=>window.cnoteHost.postMessage(raw)};
   receive(e){
    if(e.type==='trello'){window.cnoteTrello.receive(e.result);return;}
    if(e.type==='drive'){window.cnoteDrive.receive(e.result);return;}
+   if(e.type==='reminders'){window.cnoteReminders?.receive(e.result);return;}
+   if(e.type==='reminder_triggered'){window.cnoteReminders?.triggered(e.item);return;}
    if(e.type==='selected'&&window.cnoteMobile.lastState){window.cnoteMobile.lastState.selected=e.id;window.cnoteMobile.receive(window.cnoteMobile.lastState);}
    if(e.type==='saved'&&window.cnoteMobile.lastState){const n=window.cnoteMobile.lastState.notes.find(n=>n.id===e.id);if(n){n.title=e.title||n.title;n.dirty=true;}window.cnoteMobile.receive(window.cnoteMobile.lastState);}
    if(e.type==='state'){
@@ -43,7 +46,7 @@ window.ipc={postMessage:raw=>window.cnoteHost.postMessage(raw)};
     list.replaceChildren();
     for(const note of e.notes||[]){if(search&&!note.title.toLowerCase().includes(search))continue;const b=document.createElement('button');b.textContent=note.title+(note.conflict?' ⚠':'');b.dataset.id=note.id;b.classList.toggle('selected',note.id===e.selected);b.onclick=()=>{cnote.action('open',{id:note.id});document.getElementById('mobile-notes').classList.remove('expanded');};list.append(b);}
     const login=document.getElementById('mobile-login');login.textContent=e.authenticated?'退出 OneDrive':'登录 OneDrive';login.onclick=()=>cnote.action(e.authenticated?'logout':'login');
-    window.cnoteDrive.account(e.authenticated,e.account);window.cnoteMobile.lastState=e;
+    window.cnoteDrive.account(e.authenticated,e.account);window.cnoteReminders?.account(e.authenticated,e.account);window.cnoteMobile.lastState=e;
    }
    window.cnote.receive(e);
   },
