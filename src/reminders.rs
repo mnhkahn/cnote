@@ -4,7 +4,7 @@ use chrono::{
     DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 
 pub const FILE_VERSION: u32 = 1;
@@ -558,6 +558,7 @@ pub fn visible_items(items: &[Reminder]) -> Vec<Reminder> {
 #[cfg(not(cnote_shared_core))]
 pub mod native {
     use super::*;
+    use serde_json::json;
     use std::ffi::CString;
 
     unsafe extern "C" {
@@ -660,6 +661,7 @@ pub mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn ms(y: i32, m: u32, d: u32, hh: u32, mm: u32) -> i64 {
         let offset = FixedOffset::east_opt(8 * 3600).unwrap();
@@ -798,7 +800,7 @@ mod tests {
     fn merge_uses_last_write_wins_and_propagates_tombstones() {
         let t0 = ms(2026, 12, 4, 9, 0);
         let mut local = normalize_input(
-            &json!({"title":"旧标题","kind":"once","trigger_at":t0 + 3600_000,"tz_offset_minutes":480}),
+            &json!({"title":"旧标题","kind":"once","trigger_at":t0 + 3_600_000,"tz_offset_minutes":480}),
             None,
             t0,
         )
