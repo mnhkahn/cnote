@@ -1,6 +1,8 @@
 //! Local-first reminders with recurrence scheduling, OneDrive JSON sync, and native push notifications.
 use anyhow::{Context, Result, bail};
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike};
+use chrono::{
+    DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -248,7 +250,10 @@ pub fn compute_next_trigger(reminder: &Reminder, after_ms: i64) -> Option<i64> {
         "monthly" => {
             let time = parse_hhmm(&reminder.time).ok()?;
             let anchor = local_dt(reminder.trigger_at, offset).date_naive();
-            let target_day = reminder.day_of_month.unwrap_or(anchor.day() as u8).clamp(1, 31) as u32;
+            let target_day = reminder
+                .day_of_month
+                .unwrap_or(anchor.day() as u8)
+                .clamp(1, 31) as u32;
             let after = local_dt(after_ms, offset).date_naive();
             let anchor_months = anchor.year() * 12 + (anchor.month() as i32 - 1);
             let after_months = after.year() * 12 + (after.month() as i32 - 1);
@@ -276,7 +281,10 @@ pub fn compute_next_trigger(reminder: &Reminder, after_ms: i64) -> Option<i64> {
             let time = parse_hhmm(&reminder.time).ok()?;
             let anchor = local_dt(reminder.trigger_at, offset).date_naive();
             let target_month = reminder.month.unwrap_or(anchor.month() as u8).clamp(1, 12) as u32;
-            let target_day = reminder.day_of_month.unwrap_or(anchor.day() as u8).clamp(1, 31) as u32;
+            let target_day = reminder
+                .day_of_month
+                .unwrap_or(anchor.day() as u8)
+                .clamp(1, 31) as u32;
             let after_year = local_dt(after_ms, offset).year();
             let mut year = if after_year > anchor.year() {
                 let diff = (after_year - anchor.year()) as i64;
@@ -302,20 +310,18 @@ pub fn compute_next_trigger(reminder: &Reminder, after_ms: i64) -> Option<i64> {
 
 /// Validate and normalize a reminder creation/update payload from the UI.
 pub fn normalize_input(v: &Value, existing: Option<&Reminder>, now_ms: i64) -> Result<Reminder> {
-    let title = v["title"]
-        .as_str()
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let title = v["title"].as_str().unwrap_or_default().trim().to_string();
     anyhow::ensure!(!title.is_empty(), "请输入提醒标题");
-    anyhow::ensure!(title.chars().count() <= MAX_TITLE_LEN, "提醒标题不能超过 200 字");
+    anyhow::ensure!(
+        title.chars().count() <= MAX_TITLE_LEN,
+        "提醒标题不能超过 200 字"
+    );
 
-    let notes = v["notes"]
-        .as_str()
-        .unwrap_or_default()
-        .trim()
-        .to_string();
-    anyhow::ensure!(notes.chars().count() <= MAX_NOTES_LEN, "提醒备注不能超过 2000 字");
+    let notes = v["notes"].as_str().unwrap_or_default().trim().to_string();
+    anyhow::ensure!(
+        notes.chars().count() <= MAX_NOTES_LEN,
+        "提醒备注不能超过 2000 字"
+    );
 
     let kind = v["kind"].as_str().unwrap_or("once").trim().to_string();
     anyhow::ensure!(
@@ -429,9 +435,9 @@ pub fn normalize_input(v: &Value, existing: Option<&Reminder>, now_ms: i64) -> R
         }
         "daily" | "weekly" | "monthly" | "yearly" => {
             if kind == "weekly" && reminder.weekdays.is_empty() {
-                reminder.weekdays.push(
-                    local_dt(now_ms, offset).weekday().number_from_monday() as u8,
-                );
+                reminder
+                    .weekdays
+                    .push(local_dt(now_ms, offset).weekday().number_from_monday() as u8);
             }
             if matches!(kind.as_str(), "monthly" | "yearly") && reminder.day_of_month.is_none() {
                 reminder.day_of_month = Some(local_dt(now_ms, offset).day() as u8);
