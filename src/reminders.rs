@@ -68,6 +68,9 @@ pub struct Reminder {
     pub updated_at: i64,
     #[serde(default)]
     pub deleted: bool,
+    /// True once stored in Microsoft To Do (id is the Graph todoTask id).
+    #[serde(default)]
+    pub remote: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -417,6 +420,7 @@ pub fn normalize_input(v: &Value, existing: Option<&Reminder>, now_ms: i64) -> R
         created_at: existing.map(|r| r.created_at).unwrap_or(now_ms),
         updated_at: now_ms,
         deleted: false,
+        remote: existing.is_some_and(|r| r.remote),
     };
 
     match kind.as_str() {
@@ -484,12 +488,14 @@ pub fn fire_due(items: &mut [Reminder], now_ms: i64) -> Vec<TriggeredReminder> {
         item.last_triggered_at = Some(now_ms);
         item.snooze_until = None;
         item.updated_at = now_ms;
-        if item.kind == "once" {
-            item.completed = true;
-        } else if let Some(next) = compute_next_trigger(item, now_ms) {
-            item.trigger_at = next;
-        } else {
-            item.completed = true;
+        if !item.remote {
+            if item.kind == "once" {
+                item.completed = true;
+            } else if let Some(next) = compute_next_trigger(item, now_ms) {
+                item.trigger_at = next;
+            } else {
+                item.completed = true;
+            }
         }
     }
     fired

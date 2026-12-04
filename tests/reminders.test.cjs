@@ -80,10 +80,6 @@ for(const [name,type]of [['Chromium',chromium],['WebKit',webkit]])test(name+' Re
   await page.locator('#rem-toast-host .rem-toast button',{hasText:'10 分钟后'}).click();
   await page.waitForFunction(()=>messages.some(m=>m.type==='reminders'&&m.op==='snooze'&&m.id==='rem-1'));
 
-  // Test push button
-  await page.locator('#rem-test').click();
-  await page.waitForFunction(()=>messages.some(m=>m.type==='reminders'&&m.op==='test_notify'));
-
   // Switch back to all and delete
   await page.locator('.rem-tab[data-filter="all"]').click();
   await page.locator('[data-id="rem-1"] button',{hasText:'删除'}).click();

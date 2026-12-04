@@ -18,7 +18,8 @@ use std::{
 const AUTH: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 const CLIENT_ID: &str = "e1f582c1-1568-4347-8c5b-1906164e637f";
-const SCOPES: &str = "Files.ReadWrite User.Read offline_access";
+const SCOPES: &str = "Files.ReadWrite Tasks.ReadWrite User.Read offline_access";
+const LEGACY_SCOPES: &str = "Files.ReadWrite User.Read offline_access";
 #[path = "cloud/connection.rs"]
 mod connection;
 #[path = "cloud/drive.rs"]
@@ -37,8 +38,10 @@ pub enum Job {
     Drive(serde_json::Value),
     RemindersSync {
         request: serde_json::Value,
-        items: Vec<crate::reminders::Reminder>,
-        push: bool,
+        op: String,
+        reminder: Option<crate::reminders::Reminder>,
+        id: Option<String>,
+        local_unsynced: Vec<crate::reminders::Reminder>,
     },
     Restore,
     Login,
@@ -68,6 +71,7 @@ pub enum Reply {
         request: serde_json::Value,
         items: Option<Vec<crate::reminders::Reminder>>,
         error: Option<String>,
+        code: Option<String>,
     },
     Account {
         id: String,
@@ -179,18 +183,31 @@ impl Cloud {
     fn token(&mut self) -> Result<String> {
         let t = self.tokens.as_ref().context("请先登录 OneDrive")?;
         if timestamp() + 90 >= t.expires_at {
-            let t: TokenResponse = checked(
-                self.client
+            let refresh_token = t.refresh_token.clone();
+            let mut resp = self
+                .client
+                .post(format!("{AUTH}/token"))
+                .form(&[
+                    ("client_id", CLIENT_ID),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", refresh_token.as_str()),
+                    ("scope", SCOPES),
+                ])
+                .send()?;
+            if !resp.status().is_success() {
+                // Keep Notes/OneDrive working for existing sessions that haven't consented to Tasks.ReadWrite yet.
+                resp = self
+                    .client
                     .post(format!("{AUTH}/token"))
                     .form(&[
                         ("client_id", CLIENT_ID),
                         ("grant_type", "refresh_token"),
-                        ("refresh_token", t.refresh_token.as_str()),
-                        ("scope", SCOPES),
+                        ("refresh_token", refresh_token.as_str()),
+                        ("scope", LEGACY_SCOPES),
                     ])
-                    .send()?,
-            )?
-            .json()?;
+                    .send()?;
+            }
+            let t: TokenResponse = checked(resp)?.json()?;
             self.store(t)?;
         }
         Ok(self
@@ -426,20 +443,29 @@ impl Cloud {
             }
             Job::RemindersSync {
                 request,
-                items,
-                push,
-            } => Ok(match self.sync_reminders(items, push) {
-                Ok(merged) => Reply::RemindersSync {
-                    request,
-                    items: Some(merged),
-                    error: None,
+                op,
+                reminder,
+                id,
+                local_unsynced,
+            } => Ok(
+                match self.todo_request(&op, reminder.as_ref(), id.as_deref(), &local_unsynced) {
+                    Ok(items) => Reply::RemindersSync {
+                        request,
+                        items: Some(items),
+                        error: None,
+                        code: None,
+                    },
+                    Err(error) => {
+                        let code = reminders::error_code(&error).map(str::to_string);
+                        Reply::RemindersSync {
+                            request,
+                            items: None,
+                            error: Some(format!("{error:#}")),
+                            code,
+                        }
+                    }
                 },
-                Err(error) => Reply::RemindersSync {
-                    request,
-                    items: None,
-                    error: Some(format!("{error:#}")),
-                },
-            }),
+            ),
             Job::Restore => self.restore(),
             Job::Logout => {
                 crate::credential_store::remove("onedrive-oauth")?;

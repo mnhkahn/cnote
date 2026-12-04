@@ -535,8 +535,15 @@ impl Engine {
                 }
                 self.job(Job::RemindersSync {
                     request,
-                    items: self.reminders.clone(),
-                    push: false,
+                    op: "sync".into(),
+                    reminder: None,
+                    id: None,
+                    local_unsynced: self
+                        .reminders
+                        .iter()
+                        .filter(|r| !r.remote && !r.deleted)
+                        .cloned()
+                        .collect(),
                 });
                 self.next_reminder_sync = Instant::now() + Duration::from_secs(300);
             }
@@ -554,37 +561,103 @@ impl Engine {
                             return Ok(());
                         }
                     };
+                #[cfg(not(cnote_shared_core))]
+                if std::env::var_os("CNOTE_SMOKE_TEST").is_none() {
+                    crate::reminders::native::prepare();
+                }
+                if self.authenticated {
+                    let op = if reminder.remote { "update" } else { "create" };
+                    self.job(Job::RemindersSync {
+                        request,
+                        op: op.into(),
+                        reminder: Some(reminder),
+                        id: None,
+                        local_unsynced: Vec::new(),
+                    });
+                    return Ok(());
+                }
                 if let Some(slot) = self.reminders.iter_mut().find(|r| r.id == reminder.id) {
                     *slot = reminder.clone();
                 } else {
                     self.reminders.push(reminder.clone());
                 }
                 crate::reminders::sort_reminders(&mut self.reminders);
-                #[cfg(not(cnote_shared_core))]
-                if std::env::var_os("CNOTE_SMOKE_TEST").is_none() {
-                    crate::reminders::native::prepare();
-                }
                 self.save_reminders()?;
                 let visible = crate::reminders::visible_items(&self.reminders);
                 self.emit(Event::Reminders {
                     result: json!({
                         "request": request,
-                        "data": { "items": visible, "saved": reminder, "syncing": self.authenticated }
+                        "data": { "items": visible, "saved": reminder, "synced": false }
                     }),
                 });
-                if self.authenticated {
-                    self.job(Job::RemindersSync {
-                        request: Value::Null,
-                        items: self.reminders.clone(),
-                        push: true,
-                    });
-                }
             }
             "toggle" | "complete" | "snooze" | "delete" => {
                 let Some(id) = v["id"].as_str().filter(|s| !s.is_empty()) else {
                     reply_err(self, "缺少提醒 ID".into());
                     return Ok(());
                 };
+                let Some(mut updated) = self
+                    .reminders
+                    .iter()
+                    .find(|r| r.id == id && !r.deleted)
+                    .cloned()
+                else {
+                    reply_err(self, "找不到该提醒".into());
+                    return Ok(());
+                };
+                if self.authenticated && updated.remote {
+                    if op == "delete" {
+                        self.job(Job::RemindersSync {
+                            request,
+                            op: "delete".into(),
+                            reminder: None,
+                            id: Some(updated.id),
+                            local_unsynced: Vec::new(),
+                        });
+                        return Ok(());
+                    }
+                    match op {
+                        "toggle" => {
+                            let next_enabled = v["enabled"].as_bool().unwrap_or(!updated.enabled);
+                            updated.enabled = next_enabled;
+                            updated.snooze_until = None;
+                            if next_enabled {
+                                updated.completed = false;
+                                if updated.trigger_at <= now_ms
+                                    && updated.kind != "once"
+                                    && let Some(next) =
+                                        crate::reminders::compute_next_trigger(&updated, now_ms)
+                                {
+                                    updated.trigger_at = next;
+                                }
+                            }
+                            updated.updated_at = now_ms;
+                        }
+                        "complete" => {
+                            updated.snooze_until = None;
+                            updated.completed = true;
+                            updated.updated_at = now_ms;
+                        }
+                        "snooze" => {
+                            let minutes = v["minutes"].as_u64().unwrap_or(10).clamp(1, 1440) as i64;
+                            let next_ms = now_ms + minutes * 60_000;
+                            updated.trigger_at = next_ms;
+                            updated.snooze_until = None;
+                            updated.enabled = true;
+                            updated.completed = false;
+                            updated.updated_at = now_ms;
+                        }
+                        _ => unreachable!(),
+                    }
+                    self.job(Job::RemindersSync {
+                        request,
+                        op: "update".into(),
+                        reminder: Some(updated),
+                        id: None,
+                        local_unsynced: Vec::new(),
+                    });
+                    return Ok(());
+                }
                 let Some(item) = self.reminders.iter_mut().find(|r| r.id == id && !r.deleted)
                 else {
                     reply_err(self, "找不到该提醒".into());
@@ -645,16 +718,9 @@ impl Engine {
                 self.emit(Event::Reminders {
                     result: json!({
                         "request": request,
-                        "data": { "items": visible, "syncing": self.authenticated }
+                        "data": { "items": visible, "synced": false }
                     }),
                 });
-                if self.authenticated {
-                    self.job(Job::RemindersSync {
-                        request: Value::Null,
-                        items: self.reminders.clone(),
-                        push: true,
-                    });
-                }
             }
             "test_notify" => {
                 #[cfg(not(cnote_shared_core))]
@@ -698,24 +764,24 @@ impl Engine {
                 self.emit(Event::Reminders {
                     result: json!({
                         "request": Value::Null,
-                        "data": { "items": visible, "synced": false }
+                        "data": { "items": visible, "synced": self.authenticated }
                     }),
                 });
-                if self.authenticated {
-                    self.job(Job::RemindersSync {
-                        request: Value::Null,
-                        items: self.reminders.clone(),
-                        push: true,
-                    });
-                }
             }
         }
         if self.authenticated && now >= self.next_reminder_sync {
             self.next_reminder_sync = now + Duration::from_secs(300);
             self.job(Job::RemindersSync {
                 request: Value::Null,
-                items: self.reminders.clone(),
-                push: false,
+                op: "sync".into(),
+                reminder: None,
+                id: None,
+                local_unsynced: self
+                    .reminders
+                    .iter()
+                    .filter(|r| !r.remote && !r.deleted)
+                    .cloned()
+                    .collect(),
             });
         }
         Ok(())
@@ -1116,11 +1182,21 @@ impl Engine {
                 request,
                 items,
                 error,
+                code,
             } => {
-                if let Some(remote_items) = items {
-                    let now_ms = store::now();
-                    self.reminders =
-                        crate::reminders::merge(&self.reminders, &remote_items, now_ms);
+                if let Some(mut remote_items) = items {
+                    let triggered: HashMap<String, i64> = self
+                        .reminders
+                        .iter()
+                        .filter_map(|r| Some((r.id.clone(), r.last_triggered_at?)))
+                        .collect();
+                    for item in &mut remote_items {
+                        if let Some(&ts) = triggered.get(&item.id) {
+                            item.last_triggered_at = Some(ts);
+                        }
+                    }
+                    crate::reminders::sort_reminders(&mut remote_items);
+                    self.reminders = remote_items;
                     self.save_reminders()?;
                     let visible = crate::reminders::visible_items(&self.reminders);
                     self.emit(Event::Reminders {
@@ -1134,7 +1210,8 @@ impl Engine {
                     self.emit(Event::Reminders {
                         result: json!({
                             "request": request,
-                            "error": error.unwrap_or_else(|| "同步提醒失败".into()),
+                            "error": error.unwrap_or_else(|| "同步 Microsoft To Do 失败".into()),
+                            "code": code,
                             "data": { "items": visible, "synced": false }
                         }),
                     });
@@ -1174,8 +1251,15 @@ impl Engine {
                 self.load_reminders();
                 self.job(Job::RemindersSync {
                     request: Value::Null,
-                    items: self.reminders.clone(),
-                    push: false,
+                    op: "sync".into(),
+                    reminder: None,
+                    id: None,
+                    local_unsynced: self
+                        .reminders
+                        .iter()
+                        .filter(|r| !r.remote && !r.deleted)
+                        .cloned()
+                        .collect(),
                 });
                 self.next_reminder_sync = Instant::now() + Duration::from_secs(300);
                 self.refresh();

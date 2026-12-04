@@ -1,7 +1,7 @@
 'use strict';
 (() => {
  const root=document.getElementById('reminders-tool');if(!root)return;
- root.innerHTML=`<div class="rem-heading"><div><h1>提醒</h1><p id="rem-account">定时与周期提醒 · 离线可用</p></div><div class="rem-toolbar"><button id="rem-new" class="primary">新建提醒</button><button id="rem-test" title="立即发送一条系统测试推送">测试推送</button><button id="rem-refresh" title="与 OneDrive 同步 ⌘R">同步</button><button id="rem-login">登录 OneDrive</button></div></div>
+ root.innerHTML=`<div class="rem-heading"><h1>提醒</h1><div class="rem-toolbar"><button id="rem-new" class="primary">新建提醒</button><button id="rem-refresh" title="与 Microsoft To Do 同步 ⌘R">同步</button><button id="rem-reauth" hidden class="primary">重新登录授权 To Do</button><button id="rem-login">登录微软账号</button></div></div>
  <div class="rem-tabs" role="tablist" aria-label="提醒筛选"><button class="rem-tab" role="tab" data-filter="active" aria-selected="true">进行中 <span data-count="active">0</span></button><button class="rem-tab" role="tab" data-filter="recurring" aria-selected="false">周期提醒 <span data-count="recurring">0</span></button><button class="rem-tab" role="tab" data-filter="once" aria-selected="false">定时提醒 <span data-count="once">0</span></button><button class="rem-tab" role="tab" data-filter="completed" aria-selected="false">已完成 <span data-count="completed">0</span></button><button class="rem-tab" role="tab" data-filter="all" aria-selected="false">全部 <span data-count="all">0</span></button></div>
  <div id="rem-list" aria-label="提醒列表"></div>
  <p id="rem-status" role="status"></p>
@@ -37,6 +37,8 @@
  }
  function receive(event){
   if(!event)return;
+  if(event.code==='todo_auth_required')$('reauth').hidden=false;
+  else if(event.data?.synced)$('reauth').hidden=true;
   if(event.data&&Array.isArray(event.data.items)){
    items=event.data.items;
    loaded=true;
@@ -45,18 +47,18 @@
   const job=event.request!=null?pending.get(event.request):null;
   if(job){
    pending.delete(event.request);
-   event.error?job.reject(Error(event.error)):job.resolve(event.data||{});
+   event.error?job.reject(Object.assign(Error(event.error),{code:event.code})):job.resolve(event.data||{});
   }else if(event.error){
    status(event.error,true);
   }else if(event.data?.synced){
-   status('已与 OneDrive 同步（Notes/reminders.json）');
+   status('已与 Microsoft To Do 同步');
   }
  }
  function account(value,name){
   const changed=authenticated!==value||accountName!==name;
   authenticated=Boolean(value);accountName=name||'';
   $('login').hidden=authenticated;
-  $('account').textContent=authenticated?`${accountName} · 自动同步到 OneDrive（Notes/reminders.json）`:'本机模式 · 登录后自动同步到 OneDrive';
+  if(!authenticated)$('reauth').hidden=true;
   if(changed&&loaded)refresh();
  }
  function pad(n){return String(n).padStart(2,'0');}
@@ -188,7 +190,7 @@
   busy=true;render();
   try{
    const data=await fn();
-   status(data.syncing?`${okMessage} · 正在同步到 OneDrive…`:okMessage);
+   status(data.synced?`${okMessage} · 已同步到 Microsoft To Do`:okMessage);
   }catch(error){
    status(error.message,true);
   }finally{
@@ -238,17 +240,17 @@
   $('title').focus();
  }
  async function refresh(){
-  status(authenticated?'正在从 OneDrive 同步提醒…':'正在读取本机提醒…');
+  status(authenticated?'正在从 Microsoft To Do 同步提醒…':'正在读取本机提醒…');
   try{
    const data=await request(authenticated?'sync':'list');
-   status(authenticated&&data.synced?'已与 OneDrive 同步（Notes/reminders.json）':`共 ${items.length} 条提醒 · 本机保存`);
+   status(authenticated&&data.synced?'已与 Microsoft To Do 同步':`共 ${items.length} 条提醒 · 本机保存`);
   }catch(error){
    status(error.message,true);
   }
  }
  function show(){
   if(!loaded){
-   request('list').then(()=>{if(authenticated)refresh();else status(`共 ${items.length} 条提醒 · 登录后自动同步到 OneDrive`);}).catch(e=>status(e.message,true));
+   request('list').then(()=>{if(authenticated)refresh();else status(`共 ${items.length} 条提醒 · 登录微软账号后同步到 Microsoft To Do`);}).catch(e=>status(e.message,true));
   }else{
    render();
   }
@@ -280,7 +282,7 @@
  $('new').onclick=()=>openEditor();
  $('refresh').onclick=refresh;
  $('login').onclick=()=>window.cnote.action('login');
- $('test').onclick=()=>runAction(()=>request('test_notify'),'已发送测试推送（请在系统通知中心查看）');
+ $('reauth').onclick=()=>window.cnote.action('login');
  $('kind').onchange=updateDialogFields;
  $('cancel').onclick=()=>$('dialog').close('cancel');
  $('weekdays').onclick=event=>{
@@ -328,7 +330,7 @@
   try{
    const data=await request('save',payload);
    $('dialog').close('ok');
-   status(data.syncing?'已保存提醒 · 正在同步到 OneDrive…':'已保存提醒到本机');
+   status(data.synced?'已保存到 Microsoft To Do':'已保存提醒到本机');
   }catch(error){
    $('dialog-error').textContent=error.message;
   }
