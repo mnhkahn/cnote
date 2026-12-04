@@ -58,13 +58,14 @@
  function setText(instance,value){suppress=true;instance.session.setValue(value);suppress=false;}
  function show(index){
   if(index!==4)window.cnoteTrello?.hide();
-  $('tool-status').hidden=index===4||index===5;
+  $('tool-status').hidden=index===4||index===5||index===6;
   workspace=index;document.body.classList.toggle('tools-open',index!==0);$('local-tools').hidden=index===0;
-  for(const [i,id]of [[1,'text-tool'],[2,'diff-tool'],[3,'csv-tool'],[4,'trello-tool'],[5,'drive-tool']])$(id).hidden=index!==i;
+  for(const [i,id]of [[1,'text-tool'],[2,'diff-tool'],[3,'csv-tool'],[4,'trello-tool'],[5,'drive-tool'],[6,'reminders-tool']])$(id).hidden=index!==i;
   if(!index){if(!document.getElementById('document').hidden)window.cnote?.focusEditor();return;}
   $('local-tools').inert=!restored;if(!restored){if(!restoreRequested){restoreRequested=true;post({type:'tool_ready'});}status('正在读取本地工具草稿…');return;}
   if(index===4){window.cnoteTrello.show();return;}
   if(index===5){window.cnoteDrive.show();return;}
+  if(index===6){window.cnoteReminders.show();return;}
   ensureEditors();
   if(index===1){textEditor.resize();textEditor.focus();}
   if(index===2){leftEditor.resize();rightEditor.resize();leftEditor.focus();}

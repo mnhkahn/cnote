@@ -7,10 +7,10 @@ const pages='<section id="local-tools" hidden><section id="trello-tool" class="t
 let html=read('editor/index.html').replace('width=device-width,initial-scale=1','width=device-width,initial-scale=1,interactive-widget=resizes-content')
  .replace('<body>','<body>'+nav+'<script>'+read('shared/pages/mobile.js')+'</script>')
  .replace('/* ICONS */',read('editor/icons.css')).replace('/* STYLE */',read('editor/style.css'))
- .replace('/* TOOL_STYLE */','').replace('/* TRELLO_STYLE */',read('tools/trello.css')).replace('/* DRIVE_STYLE */',read('tools/drive.css')+'\n'+read('shared/pages/mobile.css'))
+ .replace('/* TOOL_STYLE */','').replace('/* TRELLO_STYLE */',read('tools/trello.css')).replace('/* DRIVE_STYLE */',read('tools/drive.css')+'\n'+read('shared/pages/mobile.css')).replace('/* REMINDERS_STYLE */',read('tools/reminders.css'))
  .replace('<!-- TOOL_HTML -->',pages).replace('/* TOOL_WORKER */',read('tools/vendor/worker.b64')).replace(/<script id="tool-ace-source"[^>]*>[\s\S]*?<\/script>/,'')
  .replace('/* TABLE_TEXT */',read('tools/table-text.js')).replace('/* WORKSPACE */',read('editor/workspace.js').split('// Capture before tool editors')[0].replace('/* THEME_CATALOG */ []',read('editor/themes.json')))
- .replace('/* TOOL_SCRIPT */','').replace('/* TRELLO_SCRIPT */',read('tools/trello.js')).replace('/* DRIVE_SCRIPT */',read('tools/drive.js')).replace('/* SCRIPT */',read('editor/editor.js'));
+ .replace('/* TOOL_SCRIPT */','').replace('/* TRELLO_SCRIPT */',read('tools/trello.js')).replace('/* DRIVE_SCRIPT */',read('tools/drive.js')).replace('/* REMINDERS_SCRIPT */',read('tools/reminders.js')).replace('/* SCRIPT */',read('editor/editor.js'));
 if(/\/\* [A-Z_]+ \*\/|TOOL_HTML/.test(html))throw Error('Unresolved template placeholder');
 fs.mkdirSync(out,{recursive:true});fs.writeFileSync(path.join(out,'index.html'),html);
 const features=html.replace('<body>','<body class="feature-only">');

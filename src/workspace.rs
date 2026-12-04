@@ -8,15 +8,17 @@ pub enum Workspace {
     Csv,
     Trello,
     OneDrive,
+    Reminders,
 }
 impl Workspace {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Notes,
         Self::Text,
         Self::Diff,
         Self::Csv,
         Self::Trello,
         Self::OneDrive,
+        Self::Reminders,
     ];
     pub fn index(self) -> usize {
         self as usize
@@ -29,6 +31,7 @@ impl Workspace {
             Self::Csv => "CSV",
             Self::Trello => "作业",
             Self::OneDrive => "OneDrive",
+            Self::Reminders => "提醒",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -39,6 +42,7 @@ impl Workspace {
             Self::Csv => "table",
             Self::Trello => "calendar-check",
             Self::OneDrive => "cloud",
+            Self::Reminders => "bell",
         }
     }
     /// Public website entry points. URLs only select a workspace.
@@ -63,6 +67,7 @@ impl Workspace {
             ("tool", "/csv") => Some(Self::Csv),
             ("tool", "/trello") => Some(Self::Trello),
             ("tool", "/onedrive") => Some(Self::OneDrive),
+            ("tool", "/reminders") => Some(Self::Reminders),
             _ => None,
         }
     }
@@ -182,6 +187,7 @@ mod tests {
             ("cnote://tool/csv", Workspace::Csv),
             ("cnote://tool/trello", Workspace::Trello),
             ("cnote://tool/onedrive", Workspace::OneDrive),
+            ("cnote://tool/reminders", Workspace::Reminders),
         ] {
             assert_eq!(Workspace::from_url(url), Some(page));
             assert_eq!(Workspace::from_url(&format!("{url}/")), Some(page));
@@ -210,7 +216,7 @@ mod tests {
             r#"{"type":"logout"}"#,
             r#"{"type":"delete","id":"private"}"#,
             r#"{"type":"workspace","index":-1}"#,
-            r#"{"type":"workspace","index":6}"#,
+            r#"{"type":"workspace","index":7}"#,
             r#"{"type":"workspace","index":"1"}"#,
             "invalid",
         ] {
@@ -652,6 +658,11 @@ pub fn smoke_script(page: Workspace) -> String {
             "window.cnoteDrive",
             "",
             "!document.getElementById('drive-tool').hidden",
+        ),
+        Workspace::Reminders => (
+            "window.cnoteReminders",
+            "",
+            "!document.getElementById('reminders-tool').hidden",
         ),
         Workspace::Notes => return String::new(),
     };

@@ -11,6 +11,7 @@ mod link_metadata;
 mod menus;
 mod note_title;
 mod ocr;
+mod reminders;
 mod store;
 mod text_file;
 mod theme;

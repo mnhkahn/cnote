@@ -16,6 +16,8 @@ pub mod note_title;
 #[path = "../../../src/ocr.rs"]
 pub mod ocr;
 pub mod platform;
+#[path = "../../../src/reminders.rs"]
+pub mod reminders;
 #[path = "../../../src/store.rs"]
 pub mod store;
 mod theme;

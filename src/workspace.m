@@ -376,8 +376,10 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
     NSString *accountText = (authenticated && account && account[0])
         ? [NSString stringWithFormat:@"OneDrive：%@", [NSString stringWithUTF8String:account]]
         : (authenticated ? @"OneDrive：已登录" : @"OneDrive：未登录");
-    NSTextField *accountLabel = [NSTextField labelWithString:accountText];
-    accountLabel.frame = NSMakeRect(16, 210, 338, 22);
+    NSTextField *accountLabel = [NSTextField wrappingLabelWithString:accountText];
+    accountLabel.frame = NSMakeRect(16, 198, 338, 38);
+    accountLabel.selectable = YES;
+    accountLabel.maximumNumberOfLines = 2;
 
     CNoteSettingsTarget *target = [[CNoteSettingsTarget alloc] init];
     target.context = context;
@@ -393,7 +395,7 @@ int cnote_workspace_open_settings(uint64_t current, const uint64_t *intervals, s
     settingsTarget = target;
 
     NSButton *logoutButton = [NSButton buttonWithTitle:@"退出登录 OneDrive" target:target action:@selector(logoutClicked:)];
-    logoutButton.frame = NSMakeRect(16, 170, 156, 30);
+    logoutButton.frame = NSMakeRect(16, 156, 156, 30);
     logoutButton.enabled = authenticated != 0;
 
     [generalView addSubview:accountLabel];
@@ -729,7 +731,7 @@ static NSInteger workspaceIndex(NSEvent *event) {
     if (event.type != NSEventTypeKeyDown || !(flags & NSEventModifierFlagCommand)
         || flags & (NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift)) return -1;
     NSString *key = event.charactersIgnoringModifiers;
-    if (key.length == 1 && [key characterAtIndex:0] >= '1' && [key characterAtIndex:0] <= '6')
+    if (key.length == 1 && [key characterAtIndex:0] >= '1' && [key characterAtIndex:0] <= '7')
         return [key characterAtIndex:0] - '1';
     return -1;
 }
@@ -944,9 +946,9 @@ void cnote_workspace_test_settings(void) {
 }
 // The smoke test posts real Cocoa key events while WKWebView is first responder.
 void cnote_workspace_test_key(unsigned int index) {
-    if (index > 5 || !NSApp.mainWindow) return;
+    if (index > 6 || !NSApp.mainWindow) return;
     NSString *key = [NSString stringWithFormat:@"%u", index + 1];
-    unsigned short codes[] = {18,19,20,21,23,22};
+    unsigned short codes[] = {18,19,20,21,23,22,26};
     NSEvent *event = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
         modifierFlags:NSEventModifierFlagCommand timestamp:NSProcessInfo.processInfo.systemUptime
         windowNumber:NSApp.mainWindow.windowNumber context:nil characters:key

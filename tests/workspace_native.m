@@ -276,7 +276,7 @@ int main(int argc,const char **argv) {
   BOOL noUI=argc==2 && strcmp(argv[1],"--no-ui")==0;
   if(argc!=1 && !noUI){fprintf(stderr,"usage: workspace-native-tests [--no-ui | --self-test-failure timeout|check|javascript|exception]\n");return 2;}
   step(@"headless workspace, editing and navigation key matching");
-  for(unsigned int i=0;i<6;i++) {
+  for(unsigned int i=0;i<7;i++) {
    NSString *s=[NSString stringWithFormat:@"%u",i+1];
    CHECK(workspaceIndex(key(s,NSEventModifierFlagCommand))==i);
    CHECK(workspaceIndex(key(s,NSEventModifierFlagCommand|NSEventModifierFlagCapsLock))==i);
@@ -284,7 +284,7 @@ int main(int argc,const char **argv) {
    for(NSNumber *modifier in @[@(NSEventModifierFlagControl),@(NSEventModifierFlagOption),@(NSEventModifierFlagShift)])
     CHECK(workspaceIndex(key(s,NSEventModifierFlagCommand|modifier.unsignedIntegerValue))==-1);
   }
-  CHECK(workspaceIndex(key(@"7",NSEventModifierFlagCommand))==-1);
+  CHECK(workspaceIndex(key(@"8",NSEventModifierFlagCommand))==-1);
   for(NSString *s in @[@"a",@"c",@"v",@"x",@"z",@"b",@"i",@"u"]) {
    CHECK(editingSelector(key(s,NSEventModifierFlagCommand))!=NULL);
    CHECK(editingSelector(key(s,0))==NULL);

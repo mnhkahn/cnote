@@ -243,6 +243,7 @@ pub fn verify_native(text: &gpui::TextSystem) -> anyhow::Result<()> {
         "code-slash",
         "file-diff",
         "table",
+        "bell",
     ] {
         let glyph = glyph(name);
         anyhow::ensure!(glyph != "?", "未定义图标：{name}");

@@ -29,10 +29,17 @@ pub mod finder;
 #[cfg(cnote_shared_core)]
 #[path = "cloud/finder_unavailable.rs"]
 pub mod finder;
+#[path = "cloud/reminders.rs"]
+mod reminders;
 #[derive(Debug)]
 pub enum Job {
     TrelloConnection(serde_json::Value),
     Drive(serde_json::Value),
+    RemindersSync {
+        request: serde_json::Value,
+        items: Vec<crate::reminders::Reminder>,
+        push: bool,
+    },
     Restore,
     Login,
     Logout,
@@ -57,6 +64,11 @@ pub struct Item {
 pub enum Reply {
     TrelloConnection(serde_json::Value),
     Drive(serde_json::Value),
+    RemindersSync {
+        request: serde_json::Value,
+        items: Option<Vec<crate::reminders::Reminder>>,
+        error: Option<String>,
+    },
     Account {
         id: String,
         name: String,
@@ -111,6 +123,15 @@ struct Device {
 }
 fn poll_interval() -> u64 {
     5
+}
+fn format_account_label(display: &str, email: &str) -> String {
+    match (display.trim(), email.trim()) {
+        ("", "") => "OneDrive".into(),
+        ("", e) => e.into(),
+        (d, "") => d.into(),
+        (d, e) if d.eq_ignore_ascii_case(e) => e.into(),
+        (d, e) => format!("{d} ({e})"),
+    }
 }
 fn timestamp() -> u64 {
     std::time::SystemTime::now()
@@ -191,13 +212,28 @@ impl Cloud {
     }
     fn account(&mut self) -> Result<Reply> {
         let v: serde_json::Value = checked(
-            self.request(reqwest::Method::GET, "/me?$select=id,displayName")?
-                .send()?,
+            self.request(
+                reqwest::Method::GET,
+                "/me?$select=id,displayName,mail,userPrincipalName",
+            )?
+            .send()?,
         )?
         .json()?;
+        let display = v["displayName"].as_str().unwrap_or_default().trim();
+        let email = v["mail"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                v["userPrincipalName"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_default();
         Ok(Reply::Account {
             id: v["id"].as_str().context("账号缺少 id")?.into(),
-            name: v["displayName"].as_str().unwrap_or("OneDrive").into(),
+            name: format_account_label(display, email),
         })
     }
     fn restore(&mut self) -> Result<Reply> {
@@ -388,6 +424,22 @@ impl Cloud {
                     }
                 }))
             }
+            Job::RemindersSync {
+                request,
+                items,
+                push,
+            } => Ok(match self.sync_reminders(items, push) {
+                Ok(merged) => Reply::RemindersSync {
+                    request,
+                    items: Some(merged),
+                    error: None,
+                },
+                Err(error) => Reply::RemindersSync {
+                    request,
+                    items: None,
+                    error: Some(format!("{error:#}")),
+                },
+            }),
             Job::Restore => self.restore(),
             Job::Logout => {
                 crate::credential_store::remove("onedrive-oauth")?;
@@ -569,9 +621,14 @@ pub fn spawn(
                     let _ = tx.send(crate::engine::Command::Network(epoch, Box::new(reply)));
                 };
                 use crate::analytics::{Event as AnalyticsEvent, Operation, Outcome};
-                let drive_request = matches!(&job, Job::Drive(_) | Job::TrelloConnection(_));
+                let drive_request = matches!(
+                    &job,
+                    Job::Drive(_) | Job::TrelloConnection(_) | Job::RemindersSync { .. }
+                );
                 let operation = match &job {
-                    Job::Drive(_) | Job::TrelloConnection(_) => Operation::List,
+                    Job::Drive(_) | Job::TrelloConnection(_) | Job::RemindersSync { .. } => {
+                        Operation::List
+                    }
                     Job::Restore => Operation::Restore,
                     Job::Login => Operation::Login,
                     Job::Logout => Operation::Logout,
@@ -608,4 +665,27 @@ pub fn spawn(
             }
         })
         .expect("start network worker");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_account_label;
+
+    #[test]
+    fn account_label_includes_email_without_duplication() {
+        assert_eq!(
+            format_account_label("Li Bryce", "bryce@outlook.com"),
+            "Li Bryce (bryce@outlook.com)"
+        );
+        assert_eq!(
+            format_account_label("bryce@outlook.com", "bryce@outlook.com"),
+            "bryce@outlook.com"
+        );
+        assert_eq!(
+            format_account_label("", "bryce@outlook.com"),
+            "bryce@outlook.com"
+        );
+        assert_eq!(format_account_label("Li Bryce", ""), "Li Bryce");
+        assert_eq!(format_account_label("", ""), "OneDrive");
+    }
 }

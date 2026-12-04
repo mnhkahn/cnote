@@ -61,6 +61,7 @@ impl Notebook {
                                 Workspace::Csv,
                                 Workspace::Trello,
                                 Workspace::OneDrive,
+                                Workspace::Reminders,
                                 Workspace::Notes,
                             ];
                             assert_eq!(page, expected[this.smoke_shortcuts]);
@@ -91,6 +92,14 @@ impl Notebook {
             .replace("/* TRELLO_SCRIPT */", include_str!("../tools/trello.js"))
             .replace("/* DRIVE_SCRIPT */", include_str!("../tools/drive.js"))
             .replace("/* DRIVE_STYLE */", include_str!("../tools/drive.css"))
+            .replace(
+                "/* REMINDERS_SCRIPT */",
+                include_str!("../tools/reminders.js"),
+            )
+            .replace(
+                "/* REMINDERS_STYLE */",
+                include_str!("../tools/reminders.css"),
+            )
             .replace("/* TOOL_STYLE */", include_str!("../tools/style.css"))
             .replace("<!-- TOOL_HTML -->", include_str!("../tools/index.html"))
             .replace(
@@ -382,6 +391,11 @@ impl Notebook {
                 authenticated,
                 json!(account)
             ));
+            self.js(&format!(
+                "window.cnoteReminders?.account({},{})",
+                authenticated,
+                json!(account)
+            ));
             let open_finder = std::env::args_os().any(|arg| arg == "--finder");
             self.js(&format!(
                 "window.cnoteDrive?.finderPreference({},{})",
@@ -420,6 +434,8 @@ impl Notebook {
             self.js("window.cnoteDrive?.refresh()");
         } else if self.workspace == Workspace::Trello {
             self.js("window.cnoteTrello?.refresh()");
+        } else if self.workspace == Workspace::Reminders {
+            self.js("window.cnoteReminders?.refresh()");
         } else {
             self.action("refresh", json!({}));
         }
@@ -561,6 +577,7 @@ impl Notebook {
                     Workspace::Csv,
                     Workspace::Trello,
                     Workspace::OneDrive,
+                    Workspace::Reminders,
                     Workspace::Notes,
                 ];
                 if self.smoke_shortcuts > 0
@@ -1003,6 +1020,16 @@ impl Notebook {
                 }
             }
             self.js(&format!("window.cnoteDrive?.receive({result})"));
+            return;
+        }
+        if let Event::Reminders { result } = event {
+            self.js(&format!("window.cnoteReminders?.receive({result})"));
+            return;
+        }
+        if let Event::ReminderTriggered { item } = event {
+            if let Ok(serialized) = serde_json::to_string(&item) {
+                self.js(&format!("window.cnoteReminders?.triggered({serialized})"));
+            }
             return;
         }
         if let Event::ToolExport { filename, bytes } = event {

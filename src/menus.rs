@@ -23,6 +23,7 @@ actions!(
         ShowCsv,
         ShowTrello,
         ShowOneDrive,
+        ShowReminders,
         ThemeSystem,
         ThemeLight,
         ThemeDark,
@@ -56,6 +57,7 @@ pub fn install(cx: &mut App, window: WindowHandle<Notebook>) {
         KeyBinding::new("cmd-4", ShowCsv, None),
         KeyBinding::new("cmd-5", ShowTrello, None),
         KeyBinding::new("cmd-6", ShowOneDrive, None),
+        KeyBinding::new("cmd-7", ShowReminders, None),
         KeyBinding::new("cmd-n", NewNote, None),
         KeyBinding::new("cmd-s", Save, None),
         KeyBinding::new("cmd-r", Sync, None),
@@ -213,6 +215,13 @@ pub fn install(cx: &mut App, window: WindowHandle<Notebook>) {
             });
         });
     });
+    cx.on_action(move |_: &ShowReminders, cx| {
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |v, w, cx| {
+                v.switch_workspace(Workspace::Reminders, w, cx)
+            });
+        });
+    });
     cx.on_action(move |_: &Quit, cx| {
         cx.defer(move |cx| {
             let _ = window.update(cx, |v, _, _| v.request_close());
@@ -304,6 +313,7 @@ pub fn set_menus(cx: &mut App, theme: Theme) {
             MenuItem::action("CSV 表格", ShowCsv),
             MenuItem::action("作业", ShowTrello),
             MenuItem::action("OneDrive", ShowOneDrive),
+            MenuItem::action("提醒", ShowReminders),
             MenuItem::separator(),
             MenuItem::action("显示 / 隐藏侧栏", ToggleSidebar),
             MenuItem::submenu(

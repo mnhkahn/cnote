@@ -40,6 +40,12 @@ pub enum Event {
     Drive {
         result: Value,
     },
+    Reminders {
+        result: Value,
+    },
+    ReminderTriggered {
+        item: crate::reminders::TriggeredReminder,
+    },
     Theme {
         theme: Theme,
     },
@@ -141,6 +147,9 @@ struct Engine {
     warmed: HashSet<String>,
     prefetch_queue: VecDeque<String>,
     prefetching: Option<String>,
+    reminders: Vec<crate::reminders::Reminder>,
+    next_reminder_check: Instant,
+    next_reminder_sync: Instant,
 }
 impl Engine {
     fn emit(&self, e: Event) {
@@ -443,6 +452,274 @@ impl Engine {
             result => result,
         }
     }
+    fn reminders_key(&self) -> String {
+        if self.account.is_empty() {
+            "reminders:local".into()
+        } else {
+            format!("reminders:{}", self.account)
+        }
+    }
+    fn load_reminders(&mut self) {
+        let now_ms = store::now();
+        let read_key = |key: &str| -> Vec<crate::reminders::Reminder> {
+            self.db
+                .setting(key)
+                .ok()
+                .flatten()
+                .and_then(|raw| serde_json::from_str::<crate::reminders::ReminderFile>(&raw).ok())
+                .map(|file| file.items)
+                .unwrap_or_default()
+        };
+        let mut items = read_key(&self.reminders_key());
+        if !self.account.is_empty() {
+            let local_items = read_key("reminders:local");
+            if !local_items.is_empty() {
+                items = crate::reminders::merge(&items, &local_items, now_ms);
+                let _ = self.db.set_setting("reminders:local", "");
+            }
+        }
+        self.reminders = items;
+        #[cfg(not(cnote_shared_core))]
+        if std::env::var_os("CNOTE_SMOKE_TEST").is_none() {
+            if self
+                .reminders
+                .iter()
+                .any(|r| r.effective_due_at().is_some())
+            {
+                crate::reminders::native::prepare();
+            }
+            crate::reminders::native::sync_os_schedule(&self.reminders, now_ms);
+        }
+    }
+    fn save_reminders(&self) -> Result<()> {
+        let payload = serde_json::to_string(&crate::reminders::ReminderFile {
+            version: crate::reminders::FILE_VERSION,
+            items: self.reminders.clone(),
+        })?;
+        self.db.set_setting(&self.reminders_key(), &payload)?;
+        #[cfg(not(cnote_shared_core))]
+        if std::env::var_os("CNOTE_SMOKE_TEST").is_none() {
+            crate::reminders::native::sync_os_schedule(&self.reminders, store::now());
+        }
+        Ok(())
+    }
+    fn handle_reminders(&mut self, v: Value) -> Result<()> {
+        let request = v["request"].clone();
+        let op = v["op"].as_str().unwrap_or_default();
+        let now_ms = store::now();
+        let reply_err = |this: &Engine, message: String| {
+            this.emit(Event::Reminders {
+                result: json!({"request": request, "error": message}),
+            });
+        };
+        match op {
+            "list" => {
+                let visible = crate::reminders::visible_items(&self.reminders);
+                self.emit(Event::Reminders {
+                    result: json!({
+                        "request": request,
+                        "data": { "items": visible, "synced": self.authenticated }
+                    }),
+                });
+            }
+            "sync" => {
+                if !self.authenticated {
+                    let visible = crate::reminders::visible_items(&self.reminders);
+                    self.emit(Event::Reminders {
+                        result: json!({
+                            "request": request,
+                            "data": { "items": visible, "synced": false }
+                        }),
+                    });
+                    return Ok(());
+                }
+                self.job(Job::RemindersSync {
+                    request,
+                    items: self.reminders.clone(),
+                    push: false,
+                });
+                self.next_reminder_sync = Instant::now() + Duration::from_secs(300);
+            }
+            "save" => {
+                let existing = v["id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .and_then(|id| self.reminders.iter().find(|r| r.id == id))
+                    .cloned();
+                let reminder =
+                    match crate::reminders::normalize_input(&v, existing.as_ref(), now_ms) {
+                        Ok(r) => r,
+                        Err(err) => {
+                            reply_err(self, format!("{err:#}"));
+                            return Ok(());
+                        }
+                    };
+                if let Some(slot) = self.reminders.iter_mut().find(|r| r.id == reminder.id) {
+                    *slot = reminder.clone();
+                } else {
+                    self.reminders.push(reminder.clone());
+                }
+                crate::reminders::sort_reminders(&mut self.reminders);
+                #[cfg(not(cnote_shared_core))]
+                if std::env::var_os("CNOTE_SMOKE_TEST").is_none() {
+                    crate::reminders::native::prepare();
+                }
+                self.save_reminders()?;
+                let visible = crate::reminders::visible_items(&self.reminders);
+                self.emit(Event::Reminders {
+                    result: json!({
+                        "request": request,
+                        "data": { "items": visible, "saved": reminder, "syncing": self.authenticated }
+                    }),
+                });
+                if self.authenticated {
+                    self.job(Job::RemindersSync {
+                        request: Value::Null,
+                        items: self.reminders.clone(),
+                        push: true,
+                    });
+                }
+            }
+            "toggle" | "complete" | "snooze" | "delete" => {
+                let Some(id) = v["id"].as_str().filter(|s| !s.is_empty()) else {
+                    reply_err(self, "缺少提醒 ID".into());
+                    return Ok(());
+                };
+                let Some(item) = self.reminders.iter_mut().find(|r| r.id == id && !r.deleted)
+                else {
+                    reply_err(self, "找不到该提醒".into());
+                    return Ok(());
+                };
+                match op {
+                    "toggle" => {
+                        let next_enabled = v["enabled"].as_bool().unwrap_or(!item.enabled);
+                        item.enabled = next_enabled;
+                        item.snooze_until = None;
+                        if next_enabled {
+                            if item.kind == "once" {
+                                if item.trigger_at > now_ms {
+                                    item.completed = false;
+                                }
+                            } else {
+                                item.completed = false;
+                                if item.trigger_at <= now_ms
+                                    && let Some(next) =
+                                        crate::reminders::compute_next_trigger(item, now_ms)
+                                {
+                                    item.trigger_at = next;
+                                }
+                            }
+                        }
+                        item.updated_at = now_ms;
+                    }
+                    "complete" => {
+                        item.snooze_until = None;
+                        item.updated_at = now_ms;
+                        if item.kind == "once" {
+                            item.completed = true;
+                        } else if let Some(next) =
+                            crate::reminders::compute_next_trigger(item, now_ms)
+                        {
+                            item.trigger_at = next;
+                            item.last_triggered_at = Some(now_ms);
+                        } else {
+                            item.completed = true;
+                        }
+                    }
+                    "snooze" => {
+                        let minutes = v["minutes"].as_u64().unwrap_or(10).clamp(1, 1440) as i64;
+                        item.snooze_until = Some(now_ms + minutes * 60_000);
+                        item.enabled = true;
+                        item.completed = false;
+                        item.updated_at = now_ms;
+                    }
+                    "delete" => {
+                        item.deleted = true;
+                        item.updated_at = now_ms;
+                    }
+                    _ => unreachable!(),
+                }
+                crate::reminders::sort_reminders(&mut self.reminders);
+                self.save_reminders()?;
+                let visible = crate::reminders::visible_items(&self.reminders);
+                self.emit(Event::Reminders {
+                    result: json!({
+                        "request": request,
+                        "data": { "items": visible, "syncing": self.authenticated }
+                    }),
+                });
+                if self.authenticated {
+                    self.job(Job::RemindersSync {
+                        request: Value::Null,
+                        items: self.reminders.clone(),
+                        push: true,
+                    });
+                }
+            }
+            "test_notify" => {
+                #[cfg(not(cnote_shared_core))]
+                if std::env::var_os("CNOTE_SMOKE_TEST").is_none() {
+                    crate::reminders::native::prepare();
+                    crate::reminders::native::send_triggered(
+                        &crate::reminders::TriggeredReminder {
+                            id: "test".into(),
+                            title: "提醒推送测试".into(),
+                            notes: "如果你看到这条通知，说明 CNote 系统提醒推送已正常工作。".into(),
+                            kind: "once".into(),
+                            fired_at: now_ms,
+                        },
+                    );
+                }
+                self.emit(Event::Reminders {
+                    result: json!({"request": request, "data": {"notified": true}}),
+                });
+            }
+            _ => reply_err(self, "未知的提醒操作".into()),
+        }
+        Ok(())
+    }
+    fn check_reminders(&mut self) -> Result<()> {
+        let now = Instant::now();
+        if now >= self.next_reminder_check {
+            self.next_reminder_check = now + Duration::from_secs(5);
+            let now_ms = store::now();
+            let fired = crate::reminders::fire_due(&mut self.reminders, now_ms);
+            if !fired.is_empty() {
+                crate::reminders::sort_reminders(&mut self.reminders);
+                self.save_reminders()?;
+                for item in fired {
+                    #[cfg(not(cnote_shared_core))]
+                    if std::env::var_os("CNOTE_SMOKE_TEST").is_none() {
+                        crate::reminders::native::send_triggered(&item);
+                    }
+                    self.emit(Event::ReminderTriggered { item });
+                }
+                let visible = crate::reminders::visible_items(&self.reminders);
+                self.emit(Event::Reminders {
+                    result: json!({
+                        "request": Value::Null,
+                        "data": { "items": visible, "synced": false }
+                    }),
+                });
+                if self.authenticated {
+                    self.job(Job::RemindersSync {
+                        request: Value::Null,
+                        items: self.reminders.clone(),
+                        push: true,
+                    });
+                }
+            }
+        }
+        if self.authenticated && now >= self.next_reminder_sync {
+            self.next_reminder_sync = now + Duration::from_secs(300);
+            self.job(Job::RemindersSync {
+                request: Value::Null,
+                items: self.reminders.clone(),
+                push: false,
+            });
+        }
+        Ok(())
+    }
     fn web(&mut self, v: Value) -> Result<()> {
         let id = v["id"].as_str().unwrap_or_default();
         if matches!(
@@ -468,6 +745,7 @@ impl Engine {
                 },
             )?,
             "drive" => self.job(Job::Drive(v)),
+            "reminders" => self.handle_reminders(v)?,
             "trello_connection" => {
                 anyhow::ensure!(self.authenticated, "请先登录微软账号");
                 anyhow::ensure!(
@@ -834,6 +1112,35 @@ impl Engine {
                 self.emit(Event::Drive { result });
                 return Ok(());
             }
+            Reply::RemindersSync {
+                request,
+                items,
+                error,
+            } => {
+                if let Some(remote_items) = items {
+                    let now_ms = store::now();
+                    self.reminders =
+                        crate::reminders::merge(&self.reminders, &remote_items, now_ms);
+                    self.save_reminders()?;
+                    let visible = crate::reminders::visible_items(&self.reminders);
+                    self.emit(Event::Reminders {
+                        result: json!({
+                            "request": request,
+                            "data": { "items": visible, "synced": true }
+                        }),
+                    });
+                } else {
+                    let visible = crate::reminders::visible_items(&self.reminders);
+                    self.emit(Event::Reminders {
+                        result: json!({
+                            "request": request,
+                            "error": error.unwrap_or_else(|| "同步提醒失败".into()),
+                            "data": { "items": visible, "synced": false }
+                        }),
+                    });
+                }
+                return Ok(());
+            }
             Reply::Device { code, url } => self.emit(Event::Dialog {
                 kind: "login".into(),
                 data: json!({"code":code,"url":url}),
@@ -864,6 +1171,13 @@ impl Engine {
                     kind: "login_done".into(),
                     data: Value::Null,
                 });
+                self.load_reminders();
+                self.job(Job::RemindersSync {
+                    request: Value::Null,
+                    items: self.reminders.clone(),
+                    push: false,
+                });
+                self.next_reminder_sync = Instant::now() + Duration::from_secs(300);
                 self.refresh();
             }
             Reply::LoggedOut => {
@@ -1099,7 +1413,11 @@ pub fn start(path: PathBuf) -> Handle {
                 warmed: HashSet::new(),
                 prefetch_queue: VecDeque::new(),
                 prefetching: None,
+                reminders: Vec::new(),
+                next_reminder_check: Instant::now(),
+                next_reminder_sync: Instant::now() + Duration::from_secs(300),
             };
+            e.load_reminders();
             if !(cfg!(debug_assertions) && std::env::var_os("CNOTE_SMOKE_TEST").is_some()) {
                 e.job(Job::Restore);
             }
@@ -1137,6 +1455,11 @@ pub fn start(path: PathBuf) -> Handle {
                         message: format!("{err:#}"),
                     });
                 }
+                if let Err(err) = e.check_reminders() {
+                    e.emit(Event::Error {
+                        message: format!("{err:#}"),
+                    });
+                }
             }
         })
         .expect("start storage worker");
@@ -1169,6 +1492,9 @@ mod tests {
             warmed: HashSet::new(),
             prefetch_queue: VecDeque::new(),
             prefetching: None,
+            reminders: Vec::new(),
+            next_reminder_check: Instant::now(),
+            next_reminder_sync: Instant::now() + Duration::from_secs(300),
         }
     }
     #[test]

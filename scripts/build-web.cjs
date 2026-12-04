@@ -12,7 +12,7 @@ const read=file=>fs.readFileSync(path.join(root,file),'utf8');
  run('wasm-bindgen',['web/core/target/wasm32-unknown-unknown/release/cnote_web.wasm','--target','web','--out-dir',path.join(out,'pkg'),'--out-name','cnote_web','--no-typescript']);
  let commit='unknown',dirty=true;try{commit=cp.execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();dirty=Boolean(cp.execFileSync('git',['status','--porcelain'],{cwd:root,encoding:'utf8'}).trim());}catch{}
  fs.writeFileSync(path.join(out,'version.json'),JSON.stringify({format:'cnote-wasm-core-v1',version:process.env.CNOTE_WEB_VERSION||'development',commit,dirty},null,2)+'\n');
- const resources=['editor/index.html','editor/icons.css','editor/style.css','editor/themes.json','editor/workspace.js','editor/editor.js','tools/table-text.js','tools/trello.css','tools/trello.js','tools/drive.css','tools/drive.js'];
+ const resources=['editor/index.html','editor/icons.css','editor/style.css','editor/themes.json','editor/workspace.js','editor/editor.js','tools/table-text.js','tools/trello.css','tools/trello.js','tools/drive.css','tools/drive.js','tools/reminders.css','tools/reminders.js'];
  for(const name of resources){
   const target=path.join(out,'shared',name);
   fs.mkdirSync(path.dirname(target),{recursive:true});

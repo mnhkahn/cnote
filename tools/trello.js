@@ -446,10 +446,30 @@
   if(options)menu.setAttribute('role','listbox');
   menu.setAttribute('aria-label','修改'+label);
   const edit={saving:false,table:!!cell.closest('table')},epoch=boardEpoch;editingCell=edit;stopAutoRefresh();cell.append(menu);
+  const positionMenu=()=>{
+   if(isDescription)return;
+   const pad=8,rect=cell.getBoundingClientRect(),menuRect=menu.getBoundingClientRect();
+   const width=menuRect.width||menu.offsetWidth||120,height=menuRect.height||menu.offsetHeight||40;
+   const panel=cell.closest('.trello-list-panel')?.getBoundingClientRect();
+   const bottomLimit=panel?Math.min(innerHeight,panel.bottom):innerHeight;
+   const fitsBelow=rect.top+height<=bottomLimit-pad;
+   const fitsAbove=rect.bottom-height>=pad;
+   const openUp=!fitsBelow&&fitsAbove;
+   const top=openUp?Math.max(pad,rect.bottom-height):Math.max(pad,Math.min(rect.top,innerHeight-height-pad));
+   const left=Math.max(pad,Math.min(rect.left,innerWidth-width-pad));
+   menu.style.left=left+'px';
+   menu.style.top=top+'px';
+   menu.dataset.placement=openUp?'top':'bottom';
+  };
+  const listeners=new AbortController();
   const outside=event=>{if(!isDescription&&!edit.saving&&!menu.contains(event.target))finish();};
-  const finish=()=>{if(editingCell!==edit)return;document.removeEventListener('pointerdown',outside,true);editingCell=null;menu.remove();scheduleAutoRefresh();};
+  const finish=()=>{if(editingCell!==edit)return;listeners.abort();document.removeEventListener('pointerdown',outside,true);editingCell=null;menu.remove();scheduleAutoRefresh();};
   edit.finish=finish;
   document.addEventListener('pointerdown',outside,true);
+  if(!isDescription){
+   addEventListener('resize',positionMenu,{signal:listeners.signal});
+   document.addEventListener('scroll',positionMenu,{capture:true,passive:true,signal:listeners.signal});
+  }
   const save=async(draft)=>{
    if(edit.saving||editingCell!==edit)return;
    const clearingOverride=overrideTime&&!draft&&timeOverride(card,field);
@@ -488,6 +508,7 @@
    if(field==='start'&&current)actions.append(button('清除',()=>save('')));
    if(overrideTime&&timeOverride(card,field))actions.append(button('恢复 Trello 时间',()=>save('')));
    menu.append(input,actions);
+   positionMenu();
    menu.onsubmit=event=>{event.preventDefault();const draft=isDescription?input.value:input.value.trim();
     if(date&&draft&&localDateTime(new Date(draft).getTime())!==draft){feedback('请输入有效的日期和时间',true);return;}
     save(draft);
@@ -498,6 +519,7 @@
    const option=button(label,()=>save(value));option.setAttribute('role','option');option.setAttribute('aria-selected',String(value===current));menu.append(option);
    option.onmousedown=event=>{if(event.button===0)event.preventDefault();};
   }
+  positionMenu();
   menu.onfocusout=event=>{if(!edit.saving&&!menu.contains(event.relatedTarget))finish();};
   (menu.querySelector('[aria-selected=true]')||menu.firstElementChild)?.focus();
  }
