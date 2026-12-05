@@ -286,13 +286,15 @@
   const first=new Date(selected);first.setDate(first.getDate()-(first.getDay()+6)%7);const last=new Date(first);last.setDate(last.getDate()+6);
   document.getElementById('trello-range').textContent=`${first.getFullYear()}年 ${first.getMonth()+1}月${first.getDate()}日 — ${last.getMonth()+1}月${last.getDate()}日`;
   const week=document.getElementById('trello-week');week.replaceChildren();
-  for(let i=0;i<7;i++){const date=new Date(first);date.setDate(date.getDate()+i);const key=dayKey(date),count=cards.filter(c=>!c.closed&&dueDay(c)===key).length;const el=button('',()=>{selected=date;render();},'trello-day');el.setAttribute('aria-label',key);el.setAttribute('aria-pressed',String(key===dayKey(selected)));el.classList.toggle('is-today',key===dayKey(new Date()));el.append(node('span',['周一','周二','周三','周四','周五','周六','周日'][i]),node('strong',String(date.getDate())),node('small',count?`${count} 项作业`:'—'));week.append(el);}
+  for(let i=0;i<7;i++){const date=new Date(first);date.setDate(date.getDate()+i);const key=dayKey(date),count=cards.filter(c=>!c.closed&&dueDay(c)===key).length;const el=button('',()=>{selected=date;render();},'trello-day');el.setAttribute('aria-label',key);el.setAttribute('aria-pressed',String(key===dayKey(selected)));el.classList.toggle('is-today',key===dayKey(new Date()));el.append(node('span',['周一','周二','周三','周四','周五','周六','周日'][i]),node('strong',String(date.getDate())),node('small',count?(window.cnotePlatform?.mobile?`${count}项`:`${count} 项作业`):'—'));week.append(el);}
   if(!board)return;
   const content=document.getElementById('trello-content');content.replaceChildren();if(busy){content.append(node('p','正在加载看板…','trello-empty'));return;}
   const daily=cards.filter(c=>!c.closed&&dueDay(c)===dayKey(selected));
   const table=node('table',null,'trello-table');table.setAttribute('aria-label','当天 Trello 任务');
   const widths=node('colgroup');
-  const indexCol=node('col');indexCol.style.width='30px';widths.append(indexCol,node('col'));
+  const indexCol=node('col');indexCol.style.width='30px';
+  const titleCol=node('col');titleCol.style.width='200px';
+  widths.append(indexCol,titleCol);
   const head=node('thead'),heading=node('tr');
   const indexHeader=node('th','#','trello-index');indexHeader.scope='col';indexHeader.setAttribute('aria-label','序号');heading.append(indexHeader);
   const titleHeader=node('th');titleHeader.scope='col';
@@ -316,7 +318,7 @@
   for(const [index,card] of daily.entries()){
    const row=node('tr',null,'trello-task');row.dataset.completed=String(submitted(card));
    const indexCell=node('td',String(index+1),'trello-index');
-   const titleCell=node('td'),title=button(card.name,()=>showDetail(card),'trello-open-card');titleCell.append(title);
+   const titleCell=node('td',null,'trello-title-cell'),title=button(card.name,()=>showDetail(card),'trello-open-card');titleCell.append(title);
    if(!readOnly()){
     row.oncontextmenu=event=>{
      if(event.target.closest('.trello-cell-form,.trello-cell-options'))return;
@@ -332,7 +334,7 @@
    row.append(indexCell,titleCell);for(const column of columns){
     const value=column.value(card)||'—';
     const isProgress=column.field==='progress';
-    const cell=node('td',isProgress?null:value,column.cls);row.append(cell);
+    const cell=node('td',isProgress?null:value,column.cls);cell.dataset.label=column.label;row.append(cell);
     if(column.status)cell.dataset.durationStatus=column.status(card);
     if(column.cls==='trello-actual-duration'&&startedAt(card))trackDuration(cell,card);
     const start=isProgress&&startedAt(card);
