@@ -180,7 +180,7 @@
   }},
   {label:'实际用时',cls:'trello-actual-duration',width:88,value:actualDuration,status:durationStatus}
  ];
- const homeworkTypes=['普通作业','口算','背单词','阅读英语','预习','附件PDF'];
+ const homeworkTypes=['普通作业','口算','背单词','阅读英语','预习','附件PDF','学校作业','课程'];
  function node(tag,text,cls){const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;}
  function button(text,action,cls){const el=node('button',text,cls);el.type='button';el.onclick=action;return el;}
  function request(op,id,extra={},progress){return new Promise((resolve,reject)=>{const request=++serial;pending.set(request,{resolve,reject,progress});window.ipc.postMessage(JSON.stringify({type:microsoftAccount&&['status','link_status','link_account','link_board','disconnect'].includes(op)?'trello_connection':'trello',request,op,id,account_id:microsoftAccount,...extra}));});}

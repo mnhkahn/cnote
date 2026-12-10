@@ -79,7 +79,7 @@ for(const [name,type] of [['Chromium',chromium],['WebKit',webkit]])test(name+' T
  const typeForm=page.getByRole('form',{name:'修改作业类型',exact:true});
  const typeSelect=typeForm.getByRole('combobox',{name:'作业类型',exact:true});
  assert.equal(await typeSelect.inputValue(),'');
- assert.deepEqual(await typeSelect.getByRole('option').allTextContents(),['未设置','普通作业','口算','背单词','阅读英语','预习','附件PDF']);
+ assert.deepEqual(await typeSelect.getByRole('option').allTextContents(),['未设置','普通作业','口算','背单词','阅读英语','预习','附件PDF','学校作业','课程']);
  await typeSelect.selectOption('阅读英语');
  await typeForm.getByRole('button',{name:'保存',exact:true}).click();
  await typeForm.waitFor({state:'detached'});
